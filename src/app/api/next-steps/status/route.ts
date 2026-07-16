@@ -1,0 +1,272 @@
+import { revalidatePath } from "next/cache";
+import { NextResponse, type NextRequest } from "next/server";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
+
+type ChangeStatusBody = {
+  nextStepId?: unknown;
+  targetStatus?: unknown;
+  cancellationReason?: unknown;
+};
+
+type ChangedStatusRow = {
+  next_step_id: string;
+  person_id: string;
+  church_id: string;
+  previous_status: string;
+  new_status: string;
+};
+
+const allowedStatuses = new Set([
+  "in_progress",
+  "completed",
+  "cancelled",
+]);
+
+function getText(value: unknown, maximumLength: number): string {
+  if (typeof value !== "string") {
+    return "";
+  }
+
+  return value.trim().slice(0, maximumLength);
+}
+
+function isValidUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    value,
+  );
+}
+
+function isSameOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+
+  if (!origin) {
+    return true;
+  }
+
+  const forwardedHost = request.headers.get("x-forwarded-host");
+  const host = forwardedHost ?? request.headers.get("host");
+
+  if (!host) {
+    return false;
+  }
+
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+function getSafeDatabaseError(message: string): {
+  status: number;
+  message: string;
+} {
+  const knownErrors = [
+    "O próximo passo não foi encontrado.",
+    "Situação de destino inválida.",
+    "Uma ação concluída ou cancelada não pode ser alterada.",
+    "Transição de situação não permitida.",
+    "Informe uma justificativa para o cancelamento.",
+    "A justificativa deve possuir no máximo 1000 caracteres.",
+  ];
+
+  const knownError = knownErrors.find((item) => message.includes(item));
+
+  if (knownError) {
+    return {
+      status: 400,
+      message: knownError,
+    };
+  }
+
+  if (message.includes("Você não possui permissão")) {
+    return {
+      status: 403,
+      message: "Você não possui permissão para alterar esta ação.",
+    };
+  }
+
+  if (message.includes("É necessário estar autenticado")) {
+    return {
+      status: 401,
+      message: "Sua sessão expirou. Entre novamente.",
+    };
+  }
+
+  return {
+    status: 500,
+    message: "Não foi possível atualizar o próximo passo.",
+  };
+}
+
+export async function POST(request: NextRequest) {
+  if (!isSameOrigin(request)) {
+    return NextResponse.json(
+      {
+        message: "Origem da solicitação não autorizada.",
+      },
+      {
+        status: 403,
+      },
+    );
+  }
+
+  const contentLength = Number(
+    request.headers.get("content-length") ?? 0,
+  );
+
+  if (contentLength > 10_000) {
+    return NextResponse.json(
+      {
+        message: "Solicitação muito grande.",
+      },
+      {
+        status: 413,
+      },
+    );
+  }
+
+  let body: ChangeStatusBody;
+
+  try {
+    body = (await request.json()) as ChangeStatusBody;
+  } catch {
+    return NextResponse.json(
+      {
+        message: "Dados inválidos.",
+      },
+      {
+        status: 400,
+      },
+    );
+  }
+
+  const nextStepId = getText(body.nextStepId, 50);
+  const targetStatus = getText(body.targetStatus, 30);
+  const cancellationReason = getText(
+    body.cancellationReason,
+    1000,
+  );
+
+  if (!isValidUuid(nextStepId)) {
+    return NextResponse.json(
+      {
+        message: "O próximo passo informado é inválido.",
+      },
+      {
+        status: 400,
+      },
+    );
+  }
+
+  if (!allowedStatuses.has(targetStatus)) {
+    return NextResponse.json(
+      {
+        message: "Situação inválida.",
+      },
+      {
+        status: 400,
+      },
+    );
+  }
+
+  if (
+    targetStatus === "cancelled" &&
+    cancellationReason.length < 5
+  ) {
+    return NextResponse.json(
+      {
+        message: "Informe uma justificativa para o cancelamento.",
+      },
+      {
+        status: 400,
+      },
+    );
+  }
+
+  const supabase = await createServerSupabaseClient();
+
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return NextResponse.json(
+      {
+        message: "Sua sessão expirou. Entre novamente.",
+      },
+      {
+        status: 401,
+      },
+    );
+  }
+
+  const { data, error } = await supabase.rpc(
+    "change_next_step_status",
+    {
+      target_next_step_id: nextStepId,
+      target_status: targetStatus,
+      cancel_reason:
+        targetStatus === "cancelled"
+          ? cancellationReason
+          : null,
+    },
+  );
+
+  if (error) {
+    console.error("Erro ao alterar próximo passo:", error);
+
+    const safeError = getSafeDatabaseError(error.message);
+
+    return NextResponse.json(
+      {
+        message: safeError.message,
+      },
+      {
+        status: safeError.status,
+      },
+    );
+  }
+
+  const row = (
+    Array.isArray(data) ? data[0] : data
+  ) as ChangedStatusRow | null;
+
+  if (
+    !row?.next_step_id ||
+    !row.person_id ||
+    !row.new_status
+  ) {
+    return NextResponse.json(
+      {
+        message: "A atualização não foi confirmada pelo servidor.",
+      },
+      {
+        status: 500,
+      },
+    );
+  }
+
+  revalidatePath("/central-pastoral");
+  revalidatePath("/pessoas");
+  revalidatePath(`/pessoas/${row.person_id}`);
+
+  return NextResponse.json(
+    {
+      nextStepId: row.next_step_id,
+      personId: row.person_id,
+      previousStatus: row.previous_status,
+      newStatus: row.new_status,
+      updated: true,
+    },
+    {
+      status: 200,
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    },
+  );
+}

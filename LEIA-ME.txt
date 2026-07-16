@@ -1,0 +1,76 @@
+MEU CHAMADO — CORREÇÃO DO FLUXO DE CONVITE
+
+CAUSA
+O convite administrativo do Supabase não usa PKCE.
+O link padrão devolve access_token e refresh_token no fragmento # da URL.
+Fragmentos não são enviados ao servidor.
+
+O callback anterior procurava apenas ?code= e, por isso, encaminhava
+o convidado para a tela de login sem criar a sessão.
+
+CORREÇÃO
+- O convite agora redireciona para /auth/invite.
+- Essa página roda no navegador e lê com segurança o fragmento da URL.
+- Depois de estabelecer a sessão, abre /aceitar-convite.
+- Um e-mail já cadastrado recebe um novo link seguro para criar ou
+  redefinir a senha.
+- A aceitação não reativa acessos que tenham sido suspensos.
+
+ARQUIVOS ALTERADOS
+- src/app/api/admin/team/route.ts
+- src/app/api/auth/accept-invite/route.ts
+
+ARQUIVO NOVO
+- src/app/auth/invite/page.tsx
+
+SQL CORRETIVO
+- supabase/20260713_fix_team_invite_flow.sql
+
+INSTALAÇÃO
+
+1. SUPABASE
+Execute todo o conteúdo de:
+supabase/20260713_fix_team_invite_flow.sql
+
+Resultado esperado:
+gatilho_convite_ativo = true
+
+2. REDIRECT URLS
+No Supabase:
+Authentication → URL Configuration
+
+Adicione:
+
+http://localhost:3000/auth/invite
+https://meuchamado.org/auth/invite
+https://meu-chamado-red.vercel.app/auth/invite
+
+Também pode usar curingas:
+
+http://localhost:3000/**
+https://meuchamado.org/**
+https://meu-chamado-red.vercel.app/**
+
+3. PROJETO
+Pare o servidor com Ctrl + C.
+Extraia este ZIP na raiz do projeto.
+Confirme a substituição dos dois arquivos.
+Execute:
+
+Remove-Item -Recurse -Force .next
+npm run build
+npm run dev
+
+4. NOVO TESTE
+O link antigo já foi usado e não deve ser reaproveitado.
+
+Abra /admin e envie novamente o MESMO e-mail.
+Como a conta já existe, o sistema enviará um novo link seguro.
+Abra somente o e-mail mais recente.
+
+O fluxo esperado é:
+
+E-mail
+→ Preparando seu acesso
+→ Finalize seu acesso
+→ Central Pastoral

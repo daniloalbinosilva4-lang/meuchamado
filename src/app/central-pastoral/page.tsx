@@ -1,0 +1,1560 @@
+import Link from "next/link";
+import { cache } from "react";
+import { connection } from "next/server";
+import {
+  ArrowRight,
+  BrainCircuit,
+  CalendarDays,
+  CircleAlert,
+  CircleCheck,
+  ClipboardCheck,
+  Compass,
+  HeartHandshake,
+  Route,
+  UserRoundCheck,
+  Users,
+} from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
+
+type PersonRow = {
+  id: string;
+  full_name: string;
+  email_normalized: string | null;
+  phone_normalized: string | null;
+  situation: string;
+  created_at: string;
+};
+
+type JourneyRow = {
+  person_id: string;
+  current_milestone_id: string | null;
+  responsible_person_id: string | null;
+  status: string;
+  updated_at: string;
+};
+
+type MilestoneRow = {
+  id: string;
+  display_name: string;
+  position: number;
+};
+
+type EventRow = {
+  id: string;
+  person_id: string;
+  event_type_id: string;
+  title: string;
+  description: string | null;
+  occurred_at: string;
+};
+
+type EventTypeRow = {
+  id: string;
+  internal_key: string;
+};
+
+type NextStepRow = {
+  id: string;
+  person_id: string;
+  title: string;
+  reason: string | null;
+  description: string | null;
+  priority: string;
+  due_at: string | null;
+  status: string;
+  created_at: string;
+  responsible_person_id: string | null;
+};
+
+type IdentityGroup = {
+  key: string;
+  members: PersonRow[];
+  canonical: PersonRow;
+};
+
+type Mission = {
+  title: string;
+  reason: string;
+  priority: string;
+  href: string;
+  responsibleName: string;
+  actionResponsibleName: string;
+  origin: "registered" | "suggested";
+};
+
+type CentralPastoralPageProps = {
+  searchParams: Promise<{
+    scope?: string | string[];
+  }>;
+};
+
+const giftTestEventKey =
+  "spiritual_gifts_test_completed";
+
+const priorityWeight: Record<string, number> = {
+  urgent: 4,
+  high: 3,
+  medium: 2,
+  low: 1,
+};
+
+const getReferenceDate = cache(async () => {
+  await connection();
+  return Date.now();
+});
+
+function getParameter(
+  value: string | string[] | undefined,
+  fallback = "",
+): string {
+  return typeof value === "string"
+    ? value
+    : fallback;
+}
+
+function getIdentityKey(person: PersonRow): string {
+  if (
+    person.email_normalized &&
+    person.phone_normalized
+  ) {
+    return [
+      "email",
+      person.email_normalized,
+      "phone",
+      person.phone_normalized,
+    ].join(":");
+  }
+
+  if (person.email_normalized) {
+    return `email:${person.email_normalized}`;
+  }
+
+  if (person.phone_normalized) {
+    return `phone:${person.phone_normalized}`;
+  }
+
+  return `person:${person.id}`;
+}
+
+function getPriorityLabel(priority: string): string {
+  const labels: Record<string, string> = {
+    urgent: "Urgente",
+    high: "Alta",
+    medium: "Média",
+    low: "Baixa",
+  };
+
+  return labels[priority] ?? "Média";
+}
+
+function formatRelativeDate(
+  value: string,
+  referenceDate: number,
+): string {
+  const date = new Date(value);
+  const difference =
+    referenceDate - date.getTime();
+
+  const days = Math.max(
+    0,
+    Math.floor(difference / 86_400_000),
+  );
+
+  if (days === 0) {
+    return "hoje";
+  }
+
+  if (days === 1) {
+    return "há 1 dia";
+  }
+
+  return `há ${days} dias`;
+}
+
+function formatEventDate(value: string): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "short",
+    timeZone: "America/Sao_Paulo",
+  })
+    .format(new Date(value))
+    .replace(".", "")
+    .toUpperCase();
+}
+
+function chooseCanonicalPerson(
+  members: PersonRow[],
+  eventsByPerson: Map<string, EventRow[]>,
+  journeyByPerson: Map<string, JourneyRow>,
+): PersonRow {
+  return [...members].sort((first, second) => {
+    const firstEvents =
+      eventsByPerson.get(first.id)?.length ?? 0;
+
+    const secondEvents =
+      eventsByPerson.get(second.id)?.length ?? 0;
+
+    if (firstEvents !== secondEvents) {
+      return secondEvents - firstEvents;
+    }
+
+    const firstHasJourney = journeyByPerson.has(
+      first.id,
+    )
+      ? 1
+      : 0;
+
+    const secondHasJourney = journeyByPerson.has(
+      second.id,
+    )
+      ? 1
+      : 0;
+
+    if (
+      firstHasJourney !== secondHasJourney
+    ) {
+      return (
+        secondHasJourney - firstHasJourney
+      );
+    }
+
+    return (
+      new Date(first.created_at).getTime() -
+      new Date(second.created_at).getTime()
+    );
+  })[0];
+}
+
+function buildIdentityGroups(
+  people: PersonRow[],
+  eventsByPerson: Map<string, EventRow[]>,
+  journeyByPerson: Map<string, JourneyRow>,
+): IdentityGroup[] {
+  const grouped = new Map<string, PersonRow[]>();
+
+  people.forEach((person) => {
+    const key = getIdentityKey(person);
+    const current = grouped.get(key) ?? [];
+
+    current.push(person);
+    grouped.set(key, current);
+  });
+
+  return Array.from(grouped.entries()).map(
+    ([key, members]) => ({
+      key,
+      members,
+      canonical: chooseCanonicalPerson(
+        members,
+        eventsByPerson,
+        journeyByPerson,
+      ),
+    }),
+  );
+}
+
+export default async function CentralPastoralPage({
+  searchParams,
+}: CentralPastoralPageProps) {
+  const parameters = await searchParams;
+
+  const selectedScope = getParameter(
+    parameters.scope,
+    "all",
+  );
+
+  const supabase =
+    await createServerSupabaseClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const [
+    profileResult,
+    membershipResult,
+    peopleResult,
+  ] = await Promise.all([
+    user
+      ? supabase
+          .from("user_profiles")
+          .select("display_name")
+          .eq("auth_user_id", user.id)
+          .maybeSingle()
+      : Promise.resolve({
+          data: null,
+          error: null,
+        }),
+
+    user
+      ? supabase
+          .from("church_memberships")
+          .select(
+            "church_id, person_id, role, status, is_primary",
+          )
+          .eq("auth_user_id", user.id)
+          .eq("status", "active")
+          .order("is_primary", {
+            ascending: false,
+          })
+          .limit(1)
+          .maybeSingle()
+      : Promise.resolve({
+          data: null,
+          error: null,
+        }),
+
+    supabase
+      .from("people")
+      .select(
+        "id, full_name, email_normalized, phone_normalized, situation, created_at",
+      )
+      .neq("situation", "archived")
+      .order("created_at", {
+        ascending: true,
+      }),
+  ]);
+
+  if (peopleResult.error) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5">
+        <Card className="max-w-xl text-center">
+          <CircleAlert className="mx-auto h-10 w-10 text-red-600" />
+
+          <h1 className="mt-5 text-2xl font-black text-[#0B1D36]">
+            Não foi possível carregar a Central
+            Pastoral.
+          </h1>
+
+          <p className="mt-3 text-sm leading-6 text-[#122B4A]/60">
+            {peopleResult.error.message}
+          </p>
+
+          <Button href="/" className="mt-6">
+            Voltar ao site
+          </Button>
+        </Card>
+      </main>
+    );
+  }
+
+  const people: PersonRow[] =
+    peopleResult.data ?? [];
+
+  const personIds = people.map(
+    (person) => person.id,
+  );
+
+  let journeys: JourneyRow[] = [];
+  let milestones: MilestoneRow[] = [];
+  let events: EventRow[] = [];
+  let eventTypes: EventTypeRow[] = [];
+  let nextSteps: NextStepRow[] = [];
+
+  if (personIds.length > 0) {
+    const [
+      journeysResult,
+      milestonesResult,
+      eventsResult,
+      eventTypesResult,
+      nextStepsResult,
+    ] = await Promise.all([
+      supabase
+        .from("person_journeys")
+        .select(
+          "person_id, current_milestone_id, responsible_person_id, status, updated_at",
+        )
+        .in("person_id", personIds)
+        .in("status", [
+          "not_started",
+          "active",
+          "paused",
+        ])
+        .order("updated_at", {
+          ascending: false,
+        }),
+
+      supabase
+        .from("journey_milestones")
+        .select(
+          "id, display_name, position",
+        )
+        .eq("is_active", true)
+        .order("position", {
+          ascending: true,
+        }),
+
+      supabase
+        .from("journey_events")
+        .select(
+          "id, person_id, event_type_id, title, description, occurred_at",
+        )
+        .in("person_id", personIds)
+        .eq("status", "valid")
+        .order("occurred_at", {
+          ascending: false,
+        }),
+
+      supabase
+        .from("journey_event_types")
+        .select("id, internal_key")
+        .eq("is_active", true),
+
+      supabase
+        .from("next_steps")
+        .select(
+          "id, person_id, title, reason, description, priority, due_at, status, created_at, responsible_person_id",
+        )
+        .in("person_id", personIds)
+        .in("status", [
+          "pending",
+          "in_progress",
+        ])
+        .order("created_at", {
+          ascending: false,
+        }),
+    ]);
+
+    const firstError = [
+      journeysResult.error,
+      milestonesResult.error,
+      eventsResult.error,
+      eventTypesResult.error,
+      nextStepsResult.error,
+    ].find(Boolean);
+
+    if (firstError) {
+      return (
+        <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5">
+          <Card className="max-w-xl text-center">
+            <CircleAlert className="mx-auto h-10 w-10 text-red-600" />
+
+            <h1 className="mt-5 text-2xl font-black text-[#0B1D36]">
+              A Central Pastoral encontrou um
+              problema.
+            </h1>
+
+            <p className="mt-3 text-sm leading-6 text-[#122B4A]/60">
+              {firstError?.message}
+            </p>
+
+            <Button href="/pessoas" className="mt-6">
+              Abrir Pessoas
+            </Button>
+          </Card>
+        </main>
+      );
+    }
+
+    journeys = journeysResult.data ?? [];
+
+    milestones = milestonesResult.data ?? [];
+
+    events = eventsResult.data ?? [];
+
+    eventTypes = eventTypesResult.data ?? [];
+
+    nextSteps = nextStepsResult.data ?? [];
+  }
+
+  let churchName = "Sua igreja";
+
+  const churchId =
+    membershipResult.data?.church_id;
+
+  if (churchId) {
+    const { data: church } = await supabase
+      .from("churches")
+      .select("name")
+      .eq("id", churchId)
+      .maybeSingle();
+
+    if (church?.name) {
+      churchName = church.name;
+    }
+  }
+
+  const referenceDate = await getReferenceDate();
+  const weekStart =
+    referenceDate - 7 * 86_400_000;
+
+  const peopleById = new Map(
+    people.map((person) => [
+      person.id,
+      person,
+    ]),
+  );
+
+  const journeyByPerson =
+    new Map<string, JourneyRow>();
+
+  journeys.forEach((journey) => {
+    if (
+      !journeyByPerson.has(
+        journey.person_id,
+      )
+    ) {
+      journeyByPerson.set(
+        journey.person_id,
+        journey,
+      );
+    }
+  });
+
+  const eventsByPerson =
+    new Map<string, EventRow[]>();
+
+  events.forEach((event) => {
+    const current =
+      eventsByPerson.get(event.person_id) ??
+      [];
+
+    current.push(event);
+
+    eventsByPerson.set(
+      event.person_id,
+      current,
+    );
+  });
+
+  const nextStepsByPerson =
+    new Map<string, NextStepRow[]>();
+
+  nextSteps.forEach((step) => {
+    const current =
+      nextStepsByPerson.get(step.person_id) ??
+      [];
+
+    current.push(step);
+
+    nextStepsByPerson.set(
+      step.person_id,
+      current,
+    );
+  });
+
+  const eventTypeById = new Map(
+    eventTypes.map((eventType) => [
+      eventType.id,
+      eventType.internal_key,
+    ]),
+  );
+
+  const milestoneById = new Map(
+    milestones.map((milestone) => [
+      milestone.id,
+      milestone.display_name,
+    ]),
+  );
+
+  const identityGroups =
+    buildIdentityGroups(
+      people,
+      eventsByPerson,
+      journeyByPerson,
+    );
+
+  const groupByPersonId = new Map<
+    string,
+    IdentityGroup
+  >();
+
+  identityGroups.forEach((group) => {
+    group.members.forEach((member) => {
+      groupByPersonId.set(
+        member.id,
+        group,
+      );
+    });
+  });
+
+  const getJourneyForGroup = (
+    group: IdentityGroup,
+  ): JourneyRow | null => {
+    const journeyMember =
+      group.members.find((member) =>
+        journeyByPerson.has(member.id),
+      );
+
+    return journeyMember
+      ? journeyByPerson.get(journeyMember.id) ??
+          null
+      : null;
+  };
+
+  const getResponsibleNameForGroup = (
+    group: IdentityGroup,
+  ): string => {
+    const journey =
+      getJourneyForGroup(group);
+
+    const responsiblePersonId =
+      journey?.responsible_person_id;
+
+    if (!responsiblePersonId) {
+      return "Não definido";
+    }
+
+    return (
+      groupByPersonId.get(
+        responsiblePersonId,
+      )?.canonical.full_name ??
+      peopleById.get(responsiblePersonId)
+        ?.full_name ??
+      "Responsável não localizado"
+    );
+  };
+
+  const currentUserPersonId =
+    membershipResult.data?.person_id ??
+    null;
+
+  const myIdentityGroups =
+    identityGroups.filter((group) => {
+      const journey =
+        getJourneyForGroup(group);
+
+      return (
+        Boolean(currentUserPersonId) &&
+        journey?.responsible_person_id ===
+          currentUserPersonId
+      );
+    });
+
+  const unassignedIdentityGroups =
+    identityGroups.filter((group) => {
+      const journey =
+        getJourneyForGroup(group);
+
+      return !journey?.responsible_person_id;
+    });
+
+  const scopedIdentityGroups =
+    selectedScope === "mine"
+      ? myIdentityGroups
+      : selectedScope === "unassigned"
+        ? unassignedIdentityGroups
+        : identityGroups;
+
+  const scopedPersonIds = new Set(
+    scopedIdentityGroups.flatMap((group) =>
+      group.members.map(
+        (member) => member.id,
+      ),
+    ),
+  );
+
+  const scopedEvents = events.filter(
+    (event) =>
+      scopedPersonIds.has(event.person_id),
+  );
+
+  const scopedNextSteps =
+    nextSteps.filter((step) =>
+      scopedPersonIds.has(step.person_id),
+    );
+
+  const scopeLabel =
+    selectedScope === "mine"
+      ? "Meus acompanhamentos"
+      : selectedScope === "unassigned"
+        ? "Sem responsável"
+        : "Todas as pessoas";
+
+  const groupsWithJourney =
+    scopedIdentityGroups.filter((group) =>
+      group.members.some((member) =>
+        journeyByPerson.has(member.id),
+      ),
+    );
+
+  const groupsWithEvents =
+    scopedIdentityGroups.filter((group) =>
+      group.members.some(
+        (member) =>
+          (eventsByPerson.get(member.id)
+            ?.length ?? 0) > 0,
+      ),
+    );
+
+  const groupsWithGiftTest =
+    scopedIdentityGroups.filter((group) =>
+      group.members.some((member) =>
+        (
+          eventsByPerson.get(member.id) ??
+          []
+        ).some(
+          (event) =>
+            eventTypeById.get(
+              event.event_type_id,
+            ) === giftTestEventKey,
+        ),
+      ),
+    );
+
+  const groupsWithOpenStep =
+    scopedIdentityGroups.filter((group) =>
+      group.members.some(
+        (member) =>
+          (nextStepsByPerson.get(member.id)
+            ?.length ?? 0) > 0,
+      ),
+    );
+
+  const totalPeople =
+    scopedIdentityGroups.length;
+
+  const peopleWithJourney =
+    groupsWithJourney.length;
+
+  const peopleWithGiftTest =
+    groupsWithGiftTest.length;
+
+  const peopleWithoutNextStep =
+    Math.max(
+      0,
+      totalPeople -
+        groupsWithOpenStep.length,
+    );
+
+  const totalRawRecords =
+    scopedIdentityGroups.reduce(
+      (total, group) =>
+        total + group.members.length,
+      0,
+    );
+  const groupedDuplicateRecords = Math.max(
+    0,
+    totalRawRecords - totalPeople,
+  );
+
+  const coverageScore =
+    totalPeople > 0
+      ? Math.round(
+          (peopleWithJourney /
+            totalPeople) *
+            40 +
+            (groupsWithEvents.length /
+              totalPeople) *
+              35 +
+            (groupsWithOpenStep.length /
+              totalPeople) *
+              25,
+        )
+      : 0;
+
+  const coverageLabel =
+    coverageScore >= 80
+      ? "Forte"
+      : coverageScore >= 60
+        ? "Em desenvolvimento"
+        : "Inicial";
+
+  const stageCount = new Map<
+    string,
+    number
+  >();
+
+  scopedIdentityGroups.forEach((group) => {
+    const journeyMember =
+      group.members.find((member) =>
+        journeyByPerson.has(member.id),
+      );
+
+    const journey = journeyMember
+      ? journeyByPerson.get(journeyMember.id)
+      : null;
+
+    const stage =
+      journey?.current_milestone_id
+        ? milestoneById.get(
+            journey.current_milestone_id,
+          ) ?? "Jornada iniciada"
+        : "Sem jornada";
+
+    stageCount.set(
+      stage,
+      (stageCount.get(stage) ?? 0) + 1,
+    );
+  });
+
+  const journeyDistribution = [
+    ...milestones.map(
+      (milestone) => ({
+        label: milestone.display_name,
+        count:
+          stageCount.get(
+            milestone.display_name,
+          ) ?? 0,
+      }),
+    ),
+    {
+      label: "Sem jornada",
+      count:
+        stageCount.get("Sem jornada") ?? 0,
+    },
+  ].filter((item) => item.count > 0);
+
+  const mostCommonStage =
+    [...journeyDistribution].sort(
+      (first, second) =>
+        second.count - first.count,
+    )[0] ?? null;
+
+  const eventsThisWeek = scopedEvents.filter(
+    (event) =>
+      new Date(event.occurred_at).getTime() >=
+      weekStart,
+  ).length;
+
+  const testsThisWeek = scopedEvents.filter(
+    (event) =>
+      eventTypeById.get(
+        event.event_type_id,
+      ) === giftTestEventKey &&
+      new Date(event.occurred_at).getTime() >=
+        weekStart,
+  ).length;
+
+  const newPeopleThisWeek =
+    scopedIdentityGroups.filter((group) => {
+      const firstCreatedAt = Math.min(
+        ...group.members.map((member) =>
+          new Date(
+            member.created_at,
+          ).getTime(),
+        ),
+      );
+
+      return firstCreatedAt >= weekStart;
+    }).length;
+
+  const registeredMissions: Mission[] =
+    [...scopedNextSteps]
+      .sort((first, second) => {
+        const priorityDifference =
+          (priorityWeight[
+            second.priority
+          ] ?? 0) -
+          (priorityWeight[
+            first.priority
+          ] ?? 0);
+
+        if (priorityDifference !== 0) {
+          return priorityDifference;
+        }
+
+        if (
+          first.due_at &&
+          second.due_at
+        ) {
+          return (
+            new Date(
+              first.due_at,
+            ).getTime() -
+            new Date(
+              second.due_at,
+            ).getTime()
+          );
+        }
+
+        return 0;
+      })
+      .slice(0, 3)
+      .map((step) => {
+        const group =
+          groupByPersonId.get(
+            step.person_id,
+          );
+
+        const person =
+          group?.canonical ??
+          peopleById.get(step.person_id);
+
+        return {
+          title: step.title,
+          reason:
+            step.reason ??
+            step.description ??
+            "Ação registrada para acompanhamento.",
+          priority: getPriorityLabel(
+            step.priority,
+          ),
+          href: person
+            ? `/pessoas/${person.id}`
+            : "/pessoas",
+          responsibleName: group
+            ? getResponsibleNameForGroup(group)
+            : "Não definido",
+
+          actionResponsibleName:
+            step.responsible_person_id
+              ? groupByPersonId.get(
+                  step.responsible_person_id,
+                )?.canonical.full_name ??
+                peopleById.get(
+                  step.responsible_person_id,
+                )?.full_name ??
+                "Responsável não localizado"
+              : "A definir",
+
+          origin: "registered",
+        };
+      });
+
+  const suggestedMissions: Mission[] =
+    scopedIdentityGroups
+      .filter(
+        (group) =>
+          !group.members.some(
+            (member) =>
+              (nextStepsByPerson.get(member.id)
+                ?.length ?? 0) > 0,
+          ),
+      )
+      .map((group) => {
+        const hasGiftTest =
+          group.members.some((member) =>
+            (
+              eventsByPerson.get(member.id) ??
+              []
+            ).some(
+              (event) =>
+                eventTypeById.get(
+                  event.event_type_id,
+                ) === giftTestEventKey,
+            ),
+          );
+
+        return {
+          title: hasGiftTest
+            ? `Definir próximo passo de ${group.canonical.full_name}`
+            : `Convidar ${group.canonical.full_name} para o Teste de Dons`,
+
+          reason: hasGiftTest
+            ? "A pessoa concluiu o Teste de Dons, mas ainda não possui uma ação aberta."
+            : "A pessoa ainda não possui um Teste de Dons concluído nem um próximo passo aberto.",
+
+          priority: "Média",
+
+          href: `/pessoas/${group.canonical.id}`,
+
+          responsibleName:
+            getResponsibleNameForGroup(group),
+
+          actionResponsibleName:
+            "A definir",
+
+          origin: "suggested",
+        } satisfies Mission;
+      });
+
+  const missions = [
+    ...registeredMissions,
+    ...suggestedMissions,
+  ].slice(0, 3);
+
+  const actionsWithoutResponsible =
+    scopedNextSteps.filter(
+      (step) => !step.responsible_person_id,
+    ).length;
+
+  const recommendations: string[] = [];
+
+  if (actionsWithoutResponsible > 0) {
+    recommendations.push(
+      `${actionsWithoutResponsible} ${
+        actionsWithoutResponsible === 1
+          ? "ação aberta está"
+          : "ações abertas estão"
+      } sem responsável definido.`,
+    );
+  }
+
+  if (
+    selectedScope !== "mine" &&
+    unassignedIdentityGroups.length > 0
+  ) {
+    recommendations.push(
+      `${unassignedIdentityGroups.length} ${
+        unassignedIdentityGroups.length === 1
+          ? "pessoa está"
+          : "pessoas estão"
+      } sem líder responsável definido.`,
+    );
+  }
+
+  if (peopleWithoutNextStep > 0) {
+    recommendations.push(
+      `${peopleWithoutNextStep} ${
+        peopleWithoutNextStep === 1
+          ? "pessoa está"
+          : "pessoas estão"
+      } sem próximo passo aberto.`,
+    );
+  }
+
+  if (testsThisWeek > 0) {
+    recommendations.push(
+      `${testsThisWeek} ${
+        testsThisWeek === 1
+          ? "Teste de Dons foi concluído"
+          : "Testes de Dons foram concluídos"
+      } nos últimos sete dias.`,
+    );
+  }
+
+  if (mostCommonStage) {
+    recommendations.push(
+      `${mostCommonStage.count} ${
+        mostCommonStage.count === 1
+          ? "pessoa está"
+          : "pessoas estão"
+      } atualmente na etapa ${mostCommonStage.label}.`,
+    );
+  }
+
+  if (groupedDuplicateRecords > 0) {
+    recommendations.push(
+      `${groupedDuplicateRecords} registros antigos foram agrupados provisoriamente por identidade exata.`,
+    );
+  }
+
+  if (recommendations.length === 0) {
+    recommendations.push(
+      "Ainda não existem dados suficientes para produzir recomendações.",
+    );
+  }
+
+  const recentEvents = scopedEvents
+    .slice(0, 5)
+    .map((event) => {
+      const group =
+        groupByPersonId.get(event.person_id);
+
+      const personName =
+        group?.canonical.full_name ??
+        peopleById.get(event.person_id)
+          ?.full_name ??
+        "Pessoa não identificada";
+
+      return {
+        id: event.id,
+        date: formatEventDate(
+          event.occurred_at,
+        ),
+        title: event.title,
+        personName,
+        relativeDate: formatRelativeDate(
+          event.occurred_at,
+          referenceDate,
+        ),
+      };
+    });
+
+  const displayName =
+    profileResult.data?.display_name ??
+    "Líder";
+
+  return (
+    <main className="min-h-screen bg-[#F6F2E9] text-[#122B4A]">
+      <header className="border-b border-[#122B4A]/10 bg-[#FFFCF7]">
+        <div className="mx-auto flex min-h-20 max-w-7xl items-center justify-between gap-5 px-4 sm:px-6 lg:px-8">
+          <div>
+            <Link
+              href="/"
+              className="text-sm font-bold text-[#122B4A]/55 transition-colors hover:text-[#122B4A]"
+            >
+              Meu Chamado
+            </Link>
+
+            <h1 className="mt-1 text-xl font-black text-[#0B1D36]">
+              Central Pastoral
+            </h1>
+          </div>
+
+          <Button href="/pessoas">
+            Ver pessoas
+            <ArrowRight className="h-4 w-4" />
+          </Button>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <section className="rounded-2xl border border-[#C4A35A]/25 bg-[#C4A35A]/10 px-5 py-4">
+          <div className="flex items-start gap-3">
+            <CircleCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+
+            <div>
+              <p className="font-extrabold text-[#0B1D36]">
+                Central conectada aos dados reais
+              </p>
+
+              <p className="mt-1 text-sm leading-6 text-[#122B4A]/65">
+                Os indicadores abaixo são calculados
+                a partir do Supabase. Duplicidades
+                antigas com o mesmo e-mail e telefone
+                são agrupadas provisoriamente.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section className="mt-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+          <div>
+            <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#9B7C39]">
+              {churchName}
+            </p>
+
+            <h2 className="mt-3 text-4xl font-black tracking-tight text-[#0B1D36] sm:text-5xl">
+              Pessoas geram próximos passos.
+            </h2>
+
+            <p className="mt-4 max-w-2xl text-lg leading-8 text-[#122B4A]/65">
+              Acompanhe a jornada, identifique
+              oportunidades e transforme informações
+              em cuidado ministerial.
+            </p>
+
+            <p className="mt-3 text-xs font-semibold text-[#122B4A]/40">
+              Usuário atual: {displayName}
+            </p>
+
+            <div className="mt-6 flex flex-wrap gap-2">
+              <Link
+                href="/central-pastoral"
+                className={`rounded-full border px-4 py-2 text-sm font-extrabold transition ${
+                  selectedScope === "all"
+                    ? "border-[#122B4A] bg-[#122B4A] text-white"
+                    : "border-[#122B4A]/15 bg-[#FFFCF7] text-[#122B4A]/65 hover:border-[#C4A35A]"
+                }`}
+              >
+                Todas ({identityGroups.length})
+              </Link>
+
+              <Link
+                href="/central-pastoral?scope=mine"
+                className={`rounded-full border px-4 py-2 text-sm font-extrabold transition ${
+                  selectedScope === "mine"
+                    ? "border-[#122B4A] bg-[#122B4A] text-white"
+                    : "border-[#122B4A]/15 bg-[#FFFCF7] text-[#122B4A]/65 hover:border-[#C4A35A]"
+                }`}
+              >
+                Meus acompanhamentos (
+                {myIdentityGroups.length})
+              </Link>
+
+              <Link
+                href="/central-pastoral?scope=unassigned"
+                className={`rounded-full border px-4 py-2 text-sm font-extrabold transition ${
+                  selectedScope === "unassigned"
+                    ? "border-[#122B4A] bg-[#122B4A] text-white"
+                    : "border-[#122B4A]/15 bg-[#FFFCF7] text-[#122B4A]/65 hover:border-[#C4A35A]"
+                }`}
+              >
+                Sem responsável (
+                {unassignedIdentityGroups.length})
+              </Link>
+            </div>
+          </div>
+
+          <div className="rounded-[20px] border border-[#122B4A]/10 bg-[#FFFCF7] px-6 py-5">
+            <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#122B4A]/45">
+              Cobertura da Jornada
+            </p>
+
+            <p className="mt-1 text-xs font-bold text-[#9B7C39]">
+              {scopeLabel}
+            </p>
+
+            <div className="mt-2 flex items-end gap-3">
+              <span className="text-4xl font-black text-[#0B1D36]">
+                {coverageScore}%
+              </span>
+
+              <span className="mb-1 rounded-full bg-[#F6F2E9] px-3 py-1 text-xs font-extrabold text-[#122B4A]/65">
+                {coverageLabel}
+              </span>
+            </div>
+
+            <p className="mt-3 max-w-[240px] text-xs leading-5 text-[#122B4A]/50">
+              Indicador operacional baseado em jornada,
+              eventos e próximos passos. Não representa
+              maturidade espiritual.
+            </p>
+          </div>
+        </section>
+
+        <section className="mt-10 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+          <Card>
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#122B4A] text-white">
+              <Users className="h-6 w-6" />
+            </div>
+
+            <p className="mt-6 text-4xl font-black text-[#0B1D36]">
+              {totalPeople}
+            </p>
+
+            <h3 className="mt-2 font-black text-[#0B1D36]">
+              Pessoas acompanhadas
+            </h3>
+
+            <p className="mt-2 text-sm leading-6 text-[#122B4A]/60">
+              {totalRawRecords} registros existentes no
+              banco.
+            </p>
+          </Card>
+
+          <Card>
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#122B4A] text-white">
+              <Route className="h-6 w-6" />
+            </div>
+
+            <p className="mt-6 text-4xl font-black text-[#0B1D36]">
+              {peopleWithJourney}
+            </p>
+
+            <h3 className="mt-2 font-black text-[#0B1D36]">
+              Em jornada
+            </h3>
+
+            <p className="mt-2 text-sm leading-6 text-[#122B4A]/60">
+              Pessoas com uma jornada ativa ou em
+              acompanhamento.
+            </p>
+          </Card>
+
+          <Card>
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#122B4A] text-white">
+              <Compass className="h-6 w-6" />
+            </div>
+
+            <p className="mt-6 text-4xl font-black text-[#0B1D36]">
+              {peopleWithGiftTest}
+            </p>
+
+            <h3 className="mt-2 font-black text-[#0B1D36]">
+              Com Teste de Dons
+            </h3>
+
+            <p className="mt-2 text-sm leading-6 text-[#122B4A]/60">
+              Pessoas que já possuem pelo menos um
+              resultado registrado.
+            </p>
+          </Card>
+
+          <Card>
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#122B4A] text-white">
+              <ClipboardCheck className="h-6 w-6" />
+            </div>
+
+            <p className="mt-6 text-4xl font-black text-[#0B1D36]">
+              {peopleWithoutNextStep}
+            </p>
+
+            <h3 className="mt-2 font-black text-[#0B1D36]">
+              Sem próximo passo
+            </h3>
+
+            <p className="mt-2 text-sm leading-6 text-[#122B4A]/60">
+              Pessoas que ainda não possuem uma ação
+              aberta.
+            </p>
+          </Card>
+        </section>
+
+        <section className="mt-8 grid gap-6 xl:grid-cols-[1.3fr_0.7fr]">
+          <Card>
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div>
+                <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#9B7C39]">
+                  Ações prioritárias
+                </p>
+
+                <h2 className="mt-2 text-2xl font-black text-[#0B1D36]">
+                  Próximos passos
+                </h2>
+              </div>
+
+              <Button
+                href="/pessoas"
+                variant="ghost"
+                size="sm"
+              >
+                Ver pessoas
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </div>
+
+            {missions.length > 0 ? (
+              <div className="mt-6 divide-y divide-[#122B4A]/10">
+                {missions.map((mission) => (
+                  <article
+                    key={`${mission.href}-${mission.title}`}
+                    className="grid gap-4 py-5 first:pt-0 last:pb-0 md:grid-cols-[1fr_auto] md:items-center"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-black text-[#0B1D36]">
+                          {mission.title}
+                        </h3>
+
+                        <span className="rounded-full bg-[#C4A35A]/15 px-2.5 py-1 text-xs font-bold text-[#8B7139]">
+                          {mission.priority}
+                        </span>
+
+                        {mission.origin ===
+                          "suggested" && (
+                          <span className="rounded-full bg-[#122B4A]/5 px-2.5 py-1 text-xs font-bold text-[#122B4A]/55">
+                            Sugestão
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="mt-2 text-sm leading-6 text-[#122B4A]/60">
+                        {mission.reason}
+                      </p>
+
+                      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs font-extrabold text-[#122B4A]/50">
+                        <p className="inline-flex items-center gap-2">
+                          <UserRoundCheck className="h-4 w-4 text-[#9B7C39]" />
+                          Jornada:{" "}
+                          {mission.responsibleName}
+                        </p>
+
+                        <p className="inline-flex items-center gap-2">
+                          <ClipboardCheck className="h-4 w-4 text-[#9B7C39]" />
+                          Ação:{" "}
+                          {mission.actionResponsibleName}
+                        </p>
+                      </div>
+                    </div>
+
+                    <Button
+                      href={mission.href}
+                      variant="outline"
+                      size="sm"
+                    >
+                      Abrir pessoa
+                    </Button>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="mt-6 rounded-2xl bg-[#F6F2E9] p-6 text-center">
+                <CircleCheck className="mx-auto h-8 w-8 text-emerald-600" />
+
+                <p className="mt-3 font-black text-[#0B1D36]">
+                  Nenhuma ação prioritária
+                </p>
+              </div>
+            )}
+          </Card>
+
+          <Card variant="dark">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 text-[#D5BC82]">
+                <BrainCircuit className="h-6 w-6" />
+              </div>
+
+              <div>
+                <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#D5BC82]">
+                  Inteligência Ministerial
+                </p>
+
+                <h2 className="mt-1 text-xl font-black text-white">
+                  Recomendações por regras
+                </h2>
+              </div>
+            </div>
+
+            <div className="mt-6 space-y-3">
+              {recommendations
+                .slice(0, 4)
+                .map((recommendation) => (
+                  <div
+                    key={recommendation}
+                    className="rounded-2xl border border-white/10 bg-white/[0.06] p-4"
+                  >
+                    <p className="text-sm font-semibold leading-6 text-white/85">
+                      {recommendation}
+                    </p>
+                  </div>
+                ))}
+            </div>
+
+            <p className="mt-5 border-t border-white/10 pt-5 text-xs leading-5 text-white/45">
+              Estas recomendações são determinísticas e
+              explicáveis. Nenhuma ação é executada sem
+              confirmação humana.
+            </p>
+          </Card>
+        </section>
+
+        <section className="mt-8 grid gap-6 lg:grid-cols-2">
+          <Card>
+            <div className="flex items-center gap-3">
+              <Route className="h-6 w-6 text-[#9B7C39]" />
+
+              <h2 className="text-xl font-black text-[#0B1D36]">
+                Distribuição das jornadas
+              </h2>
+            </div>
+
+            {journeyDistribution.length > 0 ? (
+              <div className="mt-7 space-y-5">
+                {journeyDistribution.map(
+                  (item) => {
+                    const percentage =
+                      totalPeople > 0
+                        ? Math.round(
+                            (item.count /
+                              totalPeople) *
+                              100,
+                          )
+                        : 0;
+
+                    return (
+                      <div key={item.label}>
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="text-sm font-bold text-[#122B4A]">
+                            {item.label}
+                          </span>
+
+                          <span className="text-sm font-black text-[#0B1D36]">
+                            {item.count} ·{" "}
+                            {percentage}%
+                          </span>
+                        </div>
+
+                        <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#122B4A]/8">
+                          <div
+                            className="h-full rounded-full bg-[#C4A35A]"
+                            style={{
+                              width: `${percentage}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  },
+                )}
+              </div>
+            ) : (
+              <div className="mt-7 rounded-2xl bg-[#F6F2E9] p-6 text-center">
+                <p className="font-black text-[#0B1D36]">
+                  Nenhuma jornada disponível
+                </p>
+              </div>
+            )}
+          </Card>
+
+          <Card>
+            <div className="flex items-center gap-3">
+              <CalendarDays className="h-6 w-6 text-[#9B7C39]" />
+
+              <h2 className="text-xl font-black text-[#0B1D36]">
+                Acontecimentos recentes
+              </h2>
+            </div>
+
+            {recentEvents.length > 0 ? (
+              <div className="mt-6 space-y-4">
+                {recentEvents.map((event) => (
+                  <article
+                    key={event.id}
+                    className="flex gap-4 rounded-2xl border border-[#122B4A]/10 bg-[#F6F2E9] p-4"
+                  >
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[#122B4A] text-center text-[10px] font-black text-white">
+                      {event.date}
+                    </div>
+
+                    <div>
+                      <h3 className="font-black text-[#0B1D36]">
+                        {event.title}
+                      </h3>
+
+                      <p className="mt-1 text-sm font-semibold text-[#122B4A]/65">
+                        {event.personName}
+                      </p>
+
+                      <p className="mt-1 text-xs text-[#122B4A]/45">
+                        {event.relativeDate}
+                      </p>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="mt-6 rounded-2xl bg-[#F6F2E9] p-6 text-center">
+                <p className="font-black text-[#0B1D36]">
+                  Nenhum acontecimento registrado
+                </p>
+              </div>
+            )}
+          </Card>
+        </section>
+
+        <section className="mt-8">
+          <Card variant="highlight">
+            <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+              <div className="flex items-start gap-4">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#122B4A] text-white">
+                  <HeartHandshake className="h-6 w-6" />
+                </div>
+
+                <div>
+                  <h2 className="text-xl font-black text-[#0B1D36]">
+                    Frutos dos últimos sete dias
+                  </h2>
+
+                  <p className="mt-2 max-w-3xl text-sm leading-6 text-[#122B4A]/65">
+                    A Central Pastoral também deve
+                    celebrar o desenvolvimento, não
+                    apenas mostrar pendências.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-2xl bg-[#FFFCF7] px-5 py-4 text-center">
+                  <p className="text-2xl font-black text-[#0B1D36]">
+                    {newPeopleThisWeek}
+                  </p>
+
+                  <p className="mt-1 text-xs font-bold text-[#122B4A]/55">
+                    Novas pessoas
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-[#FFFCF7] px-5 py-4 text-center">
+                  <p className="text-2xl font-black text-[#0B1D36]">
+                    {testsThisWeek}
+                  </p>
+
+                  <p className="mt-1 text-xs font-bold text-[#122B4A]/55">
+                    Testes concluídos
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-[#FFFCF7] px-5 py-4 text-center">
+                  <p className="text-2xl font-black text-[#0B1D36]">
+                    {eventsThisWeek}
+                  </p>
+
+                  <p className="mt-1 text-xs font-bold text-[#122B4A]/55">
+                    Acontecimentos
+                  </p>
+                </div>
+              </div>
+            </div>
+          </Card>
+        </section>
+      </div>
+    </main>
+  );
+}
