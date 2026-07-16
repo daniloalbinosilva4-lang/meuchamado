@@ -22,16 +22,19 @@ Concluído localmente:
 - Migração de cutover e rollback de emergência foram preparados e testados.
 - Grants pré-cutover, pós-cutover e após rollback foram validados.
 - Expiração, revogação, isolamento e concorrência foram validados no PostgreSQL local.
+- `/resultado` implementa leitura remota preferencial com fallback local validado.
+- O retry de sincronização `pending` é controlado, reutiliza o endpoint idempotente e não ocorre após `401`.
+- A confirmação remota remove do navegador token legado, IDs, PII e respostas, preservando somente cache sanitizado do relatório.
+- O fluxo legado permanece disponível quando a feature flag está falsa.
+- 10/10 testes de cliente, 60/60 testes pré-cutover, 35/35 pós-cutover e 8/8 de rollback passaram localmente.
+- TypeScript, lint e build passaram após a integração e a revisão documental.
 
 Ainda pendente:
 
-- fazer `/resultado` consumir a leitura remota antes do cache local;
-- implementar retry controlado para sincronização `pending`;
-- remover `assessmentToken`, PII e respostas desnecessárias do navegador após sincronização;
 - concluir monitoramento anônimo e rate limiting;
 - validar implantação em ambiente controlado, sem aplicar cutover antes da ativação segura.
 
-A Fase 2C não está concluída enquanto esses itens permanecerem pendentes.
+A implementação local e reversível da integração está concluída. Ativação, monitoramento e cutover remoto continuam fora deste ciclo e dependem de aprovação explícita.
 
 ## Escopo
 
@@ -84,3 +87,12 @@ A Fase 2C não está concluída enquanto esses itens permanecerem pendentes.
 - Documentação atualizada.
 - Relatório entregue.
 - Ações remotas separadas e aguardando aprovação explícita.
+
+## Resultado local de 16 de julho de 2026
+
+- Integração cliente concluída sem ativar `PUBLIC_RESULT_SESSION_ENABLED`.
+- Nenhum ambiente remoto, deploy, push, backfill ou alteração de dados foi realizado.
+- O cookie continua `HttpOnly`; nenhuma credencial de sessão foi adicionada a URL ou JSON.
+- A limpeza do navegador só ocorre após um resultado remoto válido e autorizado.
+- O cache local inválido é ignorado e o fallback não concede acesso remoto.
+- O plano de rollback permanece desligar/manter falsa a feature flag, sem excluir resultados válidos.

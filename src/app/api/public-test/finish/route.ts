@@ -327,8 +327,7 @@ export async function POST(request: NextRequest) {
 
   if (error) {
     console.error(
-      "Erro ao concluir o Teste de Dons:",
-      error,
+      "Nao foi possivel concluir o Teste de Dons.",
     );
 
     return NextResponse.json(

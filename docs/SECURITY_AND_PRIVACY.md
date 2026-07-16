@@ -30,12 +30,12 @@
 
 ## Limitações atuais comprovadas
 
-- O `assessmentToken` legado é diferente do token bruto da sessão segura e ainda é retornado em JSON, enviado ao endpoint de conclusão e armazenado no `localStorage` durante o teste.
-- Participante, respostas e resultado também permanecem no `localStorage`; a minimização e a limpeza após sincronização ainda não estão concluídas.
-- A página `/resultado` lê somente o cache local e ainda não usa a recuperação remota segura.
-- O status `pending` é informado ao usuário, mas ainda não existe retry automático de sincronização.
+- O `assessmentToken` legado é diferente do token bruto da sessão segura e ainda é retornado em JSON, enviado ao endpoint de conclusão e armazenado no `localStorage` durante o teste ou enquanto uma sincronização precisar de retry.
+- Participante, IDs e respostas permanecem temporariamente no `localStorage` durante o teste ou sincronização pendente. Uma confirmação remota válida substitui o resultado por cache sanitizado e remove esses dados.
+- Com a feature flag falsa, o fluxo legado continua dependendo do token e do cache locais para preservar rollback.
+- O fallback local permite consultar neste navegador um relatório já calculado, mas não concede autorização remota e nunca é enviado como credencial de leitura.
 - A migração de cutover bloqueia chamadas legadas diretas de `anon`, `authenticated` e `PUBLIC`, mas está apenas preparada e testada localmente. Com a feature flag desligada, o fluxo legado continua sendo o caminho ativo previsto.
-- Rate limiting e a política operacional de retenção ainda precisam ser definidos antes do piloto.
+- Rate limiting distribuído, métricas anônimas e a política operacional de retenção ainda precisam ser definidos antes do piloto. Um contador somente em memória não é considerado proteção suficiente para execução serverless.
 
 ## Categorias sensíveis
 

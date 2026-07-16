@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -35,19 +41,23 @@ import {
 } from "lucide-react";
 import { GIFTS, Gift } from "@/data/giftsData";
 import { isSupabaseConfigured } from "@/lib/supabase";
+import {
+  clearResultStorageForNewTest,
+  parseRemoteResult,
+  parseStoredParticipant,
+  parseStoredResults,
+  persistConfirmedRemoteResult,
+  readPendingFinishRequest,
+  resolveRemoteResult,
+  RESULT_STORAGE_KEYS,
+  type RemoteRead,
+  type RemoteResult,
+  type StoredParticipant,
+  type StoredResults,
+} from "@/lib/public-result-client";
 import GiftsChart from "@/components/GiftsChart";
 
 type GiftResult = Gift & { percentage: number };
-
-type StoredParticipant = {
-  name?: string;
-  created_at?: string;
-};
-
-type StoredResults = {
-  scores: Record<string, number>;
-  top_gifts?: string[];
-};
 
 type SyncStatus = "pending" | "synchronized" | null;
 
@@ -291,36 +301,95 @@ function getProfileSummary(topFive: GiftResult[]): string {
   return `Seu perfil combina ${joined}. Essa combinação sugere uma forma particular de servir. Seus dons se fortalecem quando são desenvolvidos em comunidade, confirmados pela liderança e colocados em prática com humildade.`;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const GIFT_IDS = GIFTS.map((gift) => gift.id);
+const EXPECTED_ANSWER_COUNT = 90;
+
+async function readRemoteResult(): Promise<RemoteRead> {
+  try {
+    const response = await fetch("/api/public-test/result", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+      },
+    });
+
+    if (response.status === 401) {
+      return { kind: "unauthorized" };
+    }
+
+    if (response.status === 404) {
+      return { kind: "not-found" };
+    }
+
+    if (!response.ok) {
+      return { kind: "unavailable" };
+    }
+
+    const result = parseRemoteResult(
+      (await response.json()) as unknown,
+      GIFT_IDS,
+    );
+
+    return result
+      ? { kind: "success", result }
+      : { kind: "unavailable" };
+  } catch {
+    return { kind: "unavailable" };
+  }
 }
 
-function isStoredResults(value: unknown): value is StoredResults {
-  if (!isRecord(value) || !isRecord(value.scores)) {
+async function retryPendingFinish(): Promise<boolean> {
+  const request = readPendingFinishRequest(
+    localStorage,
+    GIFT_IDS,
+    EXPECTED_ANSWER_COUNT,
+  );
+
+  if (!request) {
     return false;
   }
 
-  const scoreEntries = Object.entries(value.scores);
-  const giftIds = new Set(GIFTS.map((gift) => gift.id));
-  const hasValidScores =
-    scoreEntries.length === GIFTS.length &&
-    scoreEntries.every(
-      ([giftId, score]) =>
-        giftIds.has(giftId) &&
-        typeof score === "number" &&
-        Number.isFinite(score),
+  try {
+    const response = await fetch("/api/public-test/finish", {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(request),
+    });
+
+    if (!response.ok) {
+      return false;
+    }
+
+    const body: unknown = await response.json();
+
+    if (
+      !body ||
+      typeof body !== "object" ||
+      !("resultId" in body) ||
+      typeof body.resultId !== "string"
+    ) {
+      return false;
+    }
+
+    localStorage.setItem(
+      RESULT_STORAGE_KEYS.resultId,
+      body.resultId,
+    );
+    localStorage.setItem(
+      RESULT_STORAGE_KEYS.syncStatus,
+      "synchronized",
     );
 
-  const hasValidTopGifts =
-    value.top_gifts === undefined ||
-    (Array.isArray(value.top_gifts) &&
-      value.top_gifts.length === GIFTS.length &&
-      value.top_gifts.every(
-        (giftId) => typeof giftId === "string" && giftIds.has(giftId),
-      ) &&
-      new Set(value.top_gifts).size === value.top_gifts.length);
-
-  return hasValidScores && hasValidTopGifts;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export default function Resultado() {
@@ -329,54 +398,109 @@ export default function Resultado() {
   const [results, setResults] = useState<StoredResults | null>(null);
   const [storageChecked, setStorageChecked] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(null);
+  const [completedAt, setCompletedAt] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const [expandedGift, setExpandedGift] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const initializationStarted = useRef(false);
   const supabaseActive = isSupabaseConfigured();
 
+  const applyRemoteResult = useCallback((remoteResult: RemoteResult) => {
+    persistConfirmedRemoteResult(localStorage, remoteResult);
+    setParticipant(null);
+    setResults({
+      scores: remoteResult.scores,
+      top_gifts: remoteResult.topGifts,
+    });
+    setCompletedAt(remoteResult.completedAt);
+    setSyncStatus("synchronized");
+  }, []);
+
+  const handleRetry = useCallback(async () => {
+    if (retrying) {
+      return;
+    }
+
+    setRetrying(true);
+
+    try {
+      const synchronized = await retryPendingFinish();
+
+      if (!synchronized) {
+        setSyncStatus("pending");
+        return;
+      }
+
+      const remote = await readRemoteResult();
+
+      if (remote.kind === "success") {
+        applyRemoteResult(remote.result);
+        return;
+      }
+
+      setSyncStatus("synchronized");
+    } finally {
+      setRetrying(false);
+    }
+  }, [applyRemoteResult, retrying]);
+
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || initializationStarted.current) {
+      return;
+    }
+
+    initializationStarted.current = true;
+    let cancelled = false;
 
     const frameId = window.requestAnimationFrame(() => {
-      const savedParticipant = localStorage.getItem("meuchamado_participant");
-      const savedResults = localStorage.getItem("meuchamado_results");
-      const savedSyncStatus = localStorage.getItem("meuchamado_sync_status");
+      void (async () => {
+        const localParticipant = parseStoredParticipant(
+          localStorage.getItem(RESULT_STORAGE_KEYS.participant),
+        );
+        const localResults = parseStoredResults(
+          localStorage.getItem(RESULT_STORAGE_KEYS.results),
+          GIFT_IDS,
+        );
+        const savedSyncStatus = localStorage.getItem(
+          RESULT_STORAGE_KEYS.syncStatus,
+        );
+        const remote = await resolveRemoteResult({
+          hasPendingSync: savedSyncStatus === "pending",
+          readRemote: readRemoteResult,
+          retryPending: retryPendingFinish,
+        });
 
-      if (
-        savedSyncStatus === "pending" ||
-        savedSyncStatus === "synchronized"
-      ) {
-        setSyncStatus(savedSyncStatus);
-      }
-
-      if (savedParticipant) {
-        try {
-          const parsedParticipant: unknown = JSON.parse(savedParticipant);
-
-          if (isRecord(parsedParticipant)) {
-            setParticipant(parsedParticipant as StoredParticipant);
-          }
-        } catch {
-          setParticipant(null);
+        if (cancelled) {
+          return;
         }
-      }
 
-      if (savedResults) {
-        try {
-          const parsedResults: unknown = JSON.parse(savedResults);
+        if (remote.kind === "success") {
+          applyRemoteResult(remote.result);
+        } else {
+          const currentSyncStatus = localStorage.getItem(
+            RESULT_STORAGE_KEYS.syncStatus,
+          );
 
-          if (isStoredResults(parsedResults)) {
-            setResults(parsedResults);
-          }
-        } catch {
-          setResults(null);
+          setParticipant(localParticipant);
+          setResults(localResults);
+          setCompletedAt(localResults?.completed_at ?? null);
+          setSyncStatus(
+            currentSyncStatus === "pending" ||
+              currentSyncStatus === "synchronized"
+              ? currentSyncStatus
+              : null,
+          );
         }
-      }
 
-      setStorageChecked(true);
+        setStorageChecked(true);
+      })();
     });
 
-    return () => window.cancelAnimationFrame(frameId);
-  }, []);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frameId);
+    };
+  }, [applyRemoteResult]);
 
   const calculatedData = useMemo(() => {
     if (!results) return null;
@@ -485,8 +609,8 @@ export default function Resultado() {
           url: window.location.origin,
         });
         return;
-      } catch (error) {
-        console.error("Erro ao compartilhar:", error);
+      } catch {
+        console.error("Nao foi possivel compartilhar o resultado.");
       }
     }
 
@@ -494,8 +618,8 @@ export default function Resultado() {
       await navigator.clipboard.writeText(`${text} ${window.location.origin}`);
       setCopied(true);
       setTimeout(() => setCopied(false), 3000);
-    } catch (error) {
-      console.error("Erro ao copiar link:", error);
+    } catch {
+      console.error("Nao foi possivel copiar o link do resultado.");
     }
   };
 
@@ -508,20 +632,13 @@ export default function Resultado() {
       return;
     }
 
-    localStorage.removeItem("meuchamado_results");
-    localStorage.removeItem("meuchamado_result_id");
-    localStorage.removeItem("meuchamado_sync_status");
-    localStorage.removeItem("meuchamado_current_question");
-    localStorage.removeItem("meuchamado_answers");
-    localStorage.removeItem("meuchamado_participant_id");
-    localStorage.removeItem("meuchamado_person_id");
-    localStorage.removeItem("meuchamado_assessment_token");
-    localStorage.removeItem("meuchamado_participant");
+    clearResultStorageForNewTest(localStorage);
     router.push("/cadastro");
   };
 
-  const participantDate = participant?.created_at
-    ? new Date(participant.created_at).toLocaleDateString("pt-BR")
+  const resultDate = completedAt ?? participant?.created_at;
+  const participantDate = resultDate
+    ? new Date(resultDate).toLocaleDateString("pt-BR")
     : "NÃ£o informada";
 
   return (
@@ -626,6 +743,14 @@ export default function Resultado() {
             Este relatÃ³rio estÃ¡ disponÃ­vel neste dispositivo, mas a
             sincronizaÃ§Ã£o ainda nÃ£o foi concluÃ­da.
           </span>
+          <button
+            type="button"
+            onClick={() => void handleRetry()}
+            disabled={retrying}
+            className="shrink-0 rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-bold text-amber-900 transition-colors hover:bg-amber-100 disabled:cursor-wait disabled:opacity-60"
+          >
+            {retrying ? "Sincronizando..." : "Tentar novamente"}
+          </button>
         </div>
       )}
 

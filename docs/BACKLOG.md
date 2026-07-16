@@ -2,7 +2,7 @@
 
 ## Prioridade imediata
 
-- Concluir Fase 2C da sessão pública segura.
+- Revisar e aprovar a implementação local da Fase 2C da sessão pública segura.
 - Planejar cutover controlado dos RPCs legados.
 - Manter feature flag desligada até aprovação.
 - Consolidar baseline documental.
@@ -24,9 +24,10 @@
 
 - Confirmar estado mais recente pelo código e testes.
 - Remover dependência insegura de tokens legados após cutover.
-- Implementar retry controlado para sincronização `pending`.
 - Definir rate limiting.
-- Revisar retenção de PII no navegador.
+- Escolher armazenamento distribuído e limites por rota para rate limiting antes da ativação pública.
+- Definir métricas anônimas, alertas e política operacional de retenção das sessões.
+- Validar em ambiente controlado a minimização de PII após confirmação remota.
 - Versionar e documentar contratos reais de RPCs.
 
 ## Importante — versão 1.0

@@ -44,9 +44,13 @@ Os três commits foram confirmados no Git durante a auditoria documental de 16 d
 
 - As APIs de início e conclusão já possuem caminhos legado e seguro controlados pela feature flag.
 - O endpoint `GET /api/public-test/result` existe e usa a sessão segura no servidor.
-- A página `/resultado` ainda depende exclusivamente de `localStorage` e não chama o endpoint remoto.
-- Não existe retry automático para `meuchamado_sync_status=pending`.
-- `assessmentToken`, participante, respostas e resultado ainda permanecem no navegador durante o fluxo.
+- A página `/resultado` consulta primeiro o endpoint remoto e usa somente um cache local validado como fallback.
+- Sincronizações `pending` têm uma tentativa automática idempotente e uma ação manual; respostas `401` não disparam retry.
+- A confirmação remota substitui o cache por `scores`, ordenação dos dons e data, removendo `assessmentToken`, IDs, participante, PII e respostas do navegador.
+- Com a feature flag falsa, o endpoint remoto permanece indisponível e o fluxo legado continua usando o cache local.
+- O cliente possui 10/10 testes locais para validação, manipulação, fallback, retry, revogação, minimização, cookie e contratos seguros das APIs.
+- A atualização de `/resultado` foi verificada no navegador local sem erro de hidratação.
+- TypeScript, lint e build passaram após o fechamento local da integração.
 
 ## Estado de ativação
 
@@ -56,7 +60,7 @@ Os três commits foram confirmados no Git durante a auditoria documental de 16 d
 
 ## Próxima fase
 
-Concluir a integração cliente da Fase 2C: implementar leitura remota preferencial com fallback local controlado, retry de sincronização `pending` e limpeza/minimização dos dados do navegador. Somente depois validar a ativação controlada e o cutover remoto, ambos sujeitos a aprovação explícita.
+Autorizar um checkpoint Git local da Fase 2C quando o diff for aprovado. Depois, em ação separada e com aprovação explícita, validar implantação controlada, monitoramento/rate limiting e o cutover remoto. A feature flag, migrações e permissões remotas permanecem inalteradas.
 
 ## Regra de atualização
 

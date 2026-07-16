@@ -120,10 +120,9 @@ function parseStoredTestSession(
           number
         >;
       }
-    } catch (error) {
+    } catch {
       console.error(
-        "Erro ao recuperar respostas:",
-        error,
+        "Nao foi possivel recuperar as respostas locais.",
       );
     }
   }
@@ -391,10 +390,9 @@ function TestContent({
         "meuchamado_sync_status",
         "synchronized",
       );
-    } catch (error: unknown) {
+    } catch {
       console.error(
-        "Erro ao sincronizar o resultado:",
-        error,
+        "Nao foi possivel sincronizar o resultado.",
       );
 
       localStorage.setItem(

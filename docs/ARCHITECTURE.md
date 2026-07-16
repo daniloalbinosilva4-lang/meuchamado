@@ -48,7 +48,9 @@ Pessoa → eventos da jornada → estado derivado → próximo passo → ação 
 - `POST /api/public-test/start` e `POST /api/public-test/finish` possuem dois caminhos selecionados por `PUBLIC_RESULT_SESSION_ENABLED`.
 - Com a flag desligada, as rotas server-side usam o cliente SSR público para chamar os RPCs legados.
 - Com a flag ligada, usam um cliente administrativo marcado como `server-only` para chamar os wrappers de sessão segura.
-- `GET /api/public-test/result` implementa a leitura remota autorizada pelo cookie da sessão, mas a página `/resultado` ainda não consome esse endpoint.
+- `GET /api/public-test/result` implementa a leitura remota autorizada pelo cookie da sessão, e a página `/resultado` o consulta antes de considerar o cache local validado.
+- Sincronizações locais `pending` reutilizam o endpoint idempotente de conclusão; uma resposta `401` bloqueia retry para preservar expiração e revogação.
+- Após confirmação remota, o navegador mantém somente o cache sanitizado do relatório e remove token legado, IDs, PII e respostas.
 - O token bruto da sessão fica em cookie `HttpOnly`; o banco recebe somente o digest HMAC calculado no servidor.
 - A migração de cutover e o rollback estão versionados, mas não foram aplicados em ambiente remoto.
 

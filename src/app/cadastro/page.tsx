@@ -163,8 +163,7 @@ export default function Cadastro() {
       router.push("/teste");
     } catch (error: unknown) {
       console.error(
-        "Erro ao iniciar o Teste de Dons:",
-        error,
+        "Nao foi possivel iniciar o Teste de Dons.",
       );
 
       setErrorMsg(

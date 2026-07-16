@@ -238,9 +238,9 @@ SQL destrutivo e não deve ser editada depois de aplicada.
 - Executar em homologação os testes integrados de conversão `bytea`,
   concorrência, idempotência, trigger, expiração e privilégios antes de ativar
   a flag.
-- A página `/resultado` ainda usa somente `localStorage`. Sua integração com o
-  endpoint será uma fase posterior, usando a resposta remota como fonte
-  autorizada e o armazenamento local apenas como cache ou fallback.
+- A página `/resultado` já consulta o endpoint remoto como fonte preferencial.
+  O `localStorage` é um cache ou fallback validado, e token legado, IDs, PII e
+  respostas são removidos somente após confirmação remota autorizada.
 - Os tokens legados continuam em texto puro e os RPCs antigos continuam
   executáveis por `anon` para preservar compatibilidade. Esse risco é aceito
   temporariamente e deve ser removido na segunda migração após o rollout.
