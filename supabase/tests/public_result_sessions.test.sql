@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(55);
+select plan(60);
 
 select is(
   octet_length(decode(repeat('ab', 32), 'hex')),
@@ -90,7 +90,7 @@ select lives_ok(
   $$select * from public.start_spiritual_gifts_assessment_with_session(
     decode(repeat('01', 32), 'hex'),
     '10000000-0000-4000-8000-000000000001',
-    'Person A', '5511999999999', 'a@example.test', 'Local', 'Local'
+    'Person A', '11999999999', 'a@example.test', 'Local', 'Local'
   )$$,
   'assessment can start with an active session'
 );
@@ -101,12 +101,29 @@ select is(
   'start binds one participant attempt to the session'
 );
 
+select ok(
+  (select count(*) = 1 from public.people
+   where email = 'a@example.test')
+  and
+  (select count(*) = 1 from public.person_journeys pj
+   join public.people p on p.id = pj.person_id
+   where p.email = 'a@example.test')
+  and
+  (select count(*) = 2
+   from public.person_journey_milestones pjm
+   join public.person_journeys pj
+     on pj.id = pjm.person_journey_id
+   join public.people p on p.id = pj.person_id
+   where p.email = 'a@example.test'),
+  'real legacy start creates the person and default journey state'
+);
+
 select is(
   (select participant_id
    from public.start_spiritual_gifts_assessment_with_session(
      decode(repeat('01', 32), 'hex'),
      '10000000-0000-4000-8000-000000000001',
-     'Person A', '5511999999999', 'a@example.test', 'Local', 'Local'
+     'Person A', '11999999999', 'a@example.test', 'Local', 'Local'
    )),
   (select participant_id
    from private.public_result_session_assessments limit 1),
@@ -127,20 +144,59 @@ select ok(
 );
 
 create temporary table phase2b_a as
-select p.id as participant_id, p.person_id, p.access_token
+select
+  p.id as participant_id,
+  p.person_id,
+  p.public_access_token as access_token
 from public.participants p
 where p.email = 'a@example.test'
 order by p.created_at
 limit 1;
+
+create temporary table phase2b_payload as
+with gift_ids as (
+  select gift_id, position
+  from unnest(array[
+    'pastoreio',
+    'ensino',
+    'sabedoria',
+    'conhecimento',
+    'exortacao',
+    'discernimento',
+    'contribuicao',
+    'socorro_ajuda',
+    'misericordia',
+    'missionario_apostolado',
+    'evangelismo',
+    'hospitalidade',
+    'fe',
+    'lideranca',
+    'administracao',
+    'cura',
+    'intercessao',
+    'servico_pratico'
+  ]::text[]) with ordinality as gifts(gift_id, position)
+)
+select
+  (
+    select jsonb_object_agg(
+      'q' || question_number,
+      (question_number - 1) % 4
+    )
+    from generate_series(1, 90) as questions(question_number)
+  ) as answers,
+  jsonb_object_agg(gift_id, 50 order by position) as scores,
+  jsonb_agg(gift_id order by position) as top_gifts
+from gift_ids;
 
 select lives_ok(
   $$select * from public.complete_spiritual_gifts_assessment_with_session(
     decode(repeat('01', 32), 'hex'),
     (select participant_id from phase2b_a),
     (select access_token from phase2b_a),
-    '{"q1":1}'::jsonb,
-    '{"administracao":10}'::jsonb,
-    '["administracao"]'::jsonb
+    (select answers from phase2b_payload),
+    (select scores from phase2b_payload),
+    (select top_gifts from phase2b_payload)
   )$$,
   'finish accepts the participant and assessment token bound to the session'
 );
@@ -159,6 +215,24 @@ select ok(
    join public.results r on r.id = a.result_id
    where a.participant_id = (select participant_id from phase2b_a)),
   'result identity matches the bound participant and person'
+);
+
+select ok(
+  (select completed_at is not null
+   from public.participants
+   where id = (select participant_id from phase2b_a))
+  and
+  (select count(*) = 1
+   from public.journey_events
+   where source_table = 'results'
+     and source_record_id = (
+       select result_id::text
+       from private.public_result_session_assessments
+       where participant_id = (
+         select participant_id from phase2b_a
+       )
+     )),
+  'real legacy finish completes the participant and records one journey event'
 );
 
 select lives_ok(
@@ -185,7 +259,7 @@ select results_eq(
     from public.get_latest_public_spiritual_gifts_result(
       decode(repeat('01', 32), 'hex')
     )$$,
-  $$values ('{"administracao":10}'::jsonb, '["administracao"]'::jsonb)$$,
+  $$select scores, top_gifts from phase2b_payload$$,
   'valid token digest returns only its completed result'
 );
 
@@ -212,13 +286,16 @@ select lives_ok(
   $$select * from public.start_spiritual_gifts_assessment_with_session(
     decode(repeat('04', 32), 'hex'),
     '10000000-0000-4000-8000-000000000001',
-    'Person B', '5511888888888', 'b@example.test', 'Local', 'Local'
+    'Person B', '11888888888', 'b@example.test', 'Local', 'Local'
   )$$,
   'second identity can start an assessment'
 );
 
 create temporary table phase2b_b as
-select p.id as participant_id, p.person_id, p.access_token
+select
+  p.id as participant_id,
+  p.person_id,
+  p.public_access_token as access_token
 from public.participants p
 where p.email = 'b@example.test'
 limit 1;
@@ -501,6 +578,67 @@ select is(
   ),
   true,
   'service_role can execute ensure'
+);
+
+select ok(
+  (select count(*) = 2
+     and bool_and(p.prosecdef)
+     and bool_and(p.proowner = 'postgres'::regrole)
+   from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in (
+       'start_spiritual_gifts_assessment',
+       'complete_spiritual_gifts_assessment'
+     )),
+  'real legacy RPCs are SECURITY DEFINER and owned by postgres'
+);
+
+select ok(
+  (select count(*) = 2
+     and bool_and('search_path=""' = any(coalesce(p.proconfig, '{}')))
+   from pg_proc p
+   join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in (
+       'start_spiritual_gifts_assessment',
+       'complete_spiritual_gifts_assessment'
+     )),
+  'real legacy RPCs pin an empty search_path'
+);
+
+select ok(
+  has_function_privilege(
+    'anon',
+    'public.start_spiritual_gifts_assessment(uuid,text,text,text,text,text)',
+    'execute'
+  )
+  and has_function_privilege(
+    'authenticated',
+    'public.start_spiritual_gifts_assessment(uuid,text,text,text,text,text)',
+    'execute'
+  )
+  and has_function_privilege(
+    'service_role',
+    'public.start_spiritual_gifts_assessment(uuid,text,text,text,text,text)',
+    'execute'
+  )
+  and has_function_privilege(
+    'anon',
+    'public.complete_spiritual_gifts_assessment(uuid,uuid,jsonb,jsonb,jsonb)',
+    'execute'
+  )
+  and has_function_privilege(
+    'authenticated',
+    'public.complete_spiritual_gifts_assessment(uuid,uuid,jsonb,jsonb,jsonb)',
+    'execute'
+  )
+  and has_function_privilege(
+    'service_role',
+    'public.complete_spiritual_gifts_assessment(uuid,uuid,jsonb,jsonb,jsonb)',
+    'execute'
+  ),
+  'real legacy RPC grants match the exported pre-cutover baseline'
 );
 
 select ok(

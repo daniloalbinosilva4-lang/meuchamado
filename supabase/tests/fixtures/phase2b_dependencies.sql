@@ -1,142 +1,211 @@
 -- LOCAL PHASE 2B TEST FIXTURE ONLY; LOAD EXPLICITLY FROM THE TEST HARNESS.
--- This file models only the legacy objects required to compile and exercise
--- 202607150001_public_result_sessions.sql in an isolated Supabase instance.
--- It is not a production schema migration and contains no real data.
+-- This file provides only the schema dependencies required by the real,
+-- versioned legacy RPCs. It contains no production data or RPC substitutes.
+
+create function public.normalize_identity_email(raw_email text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $function$
+  select nullif(pg_catalog.lower(pg_catalog.btrim(raw_email)), '');
+$function$;
+
+create function public.normalize_identity_phone(raw_phone text)
+returns text
+language plpgsql
+immutable
+set search_path = ''
+as $function$
+declare
+  digits text := pg_catalog.regexp_replace(
+    coalesce(raw_phone, ''),
+    '[^0-9]',
+    '',
+    'g'
+  );
+begin
+  if pg_catalog.length(digits) in (12, 13)
+    and pg_catalog.left(digits, 2) = '55'
+  then
+    digits := pg_catalog.substr(digits, 3);
+  end if;
+
+  return nullif(digits, '');
+end;
+$function$;
+
+create table public.churches (
+  id uuid primary key,
+  status text not null
+);
+
+create table public.people (
+  id uuid primary key default gen_random_uuid(),
+  church_id uuid not null references public.churches(id),
+  full_name text not null,
+  email text,
+  phone text,
+  email_normalized text generated always as (
+    public.normalize_identity_email(email)
+  ) stored,
+  phone_normalized text generated always as (
+    public.normalize_identity_phone(phone)
+  ) stored,
+  city text,
+  origin text not null,
+  situation text not null,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.journey_models (
+  id uuid primary key,
+  church_id uuid not null references public.churches(id),
+  is_default boolean not null default false,
+  status text not null,
+  created_at timestamptz not null default now()
+);
+
+create table public.journey_milestones (
+  id uuid primary key,
+  journey_model_id uuid not null
+    references public.journey_models(id),
+  is_active boolean not null default true,
+  position integer not null
+);
+
+create table public.person_journeys (
+  id uuid primary key default gen_random_uuid(),
+  church_id uuid not null references public.churches(id),
+  person_id uuid not null references public.people(id),
+  journey_model_id uuid not null
+    references public.journey_models(id),
+  current_milestone_id uuid
+    references public.journey_milestones(id),
+  status text not null,
+  started_at timestamptz,
+  last_progress_at timestamptz,
+  progress_percent integer not null default 0,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create table public.person_journey_milestones (
+  person_journey_id uuid not null
+    references public.person_journeys(id) on delete cascade,
+  milestone_id uuid not null
+    references public.journey_milestones(id),
+  status text not null,
+  started_at timestamptz,
+  completion_source text,
+  metadata jsonb not null default '{}'::jsonb,
+  primary key (person_journey_id, milestone_id)
+);
 
 create table public.participants (
   id uuid primary key default gen_random_uuid(),
-  person_id uuid not null default gen_random_uuid(),
-  access_token uuid not null default gen_random_uuid(),
-  church_id uuid not null,
+  person_id uuid not null references public.people(id),
+  church_id uuid not null references public.churches(id),
   name text not null,
-  phone text not null,
+  whatsapp text not null,
   email text not null,
-  church_name text,
+  church text,
   city text,
-  created_at timestamptz not null default now(),
-  unique (access_token)
+  public_access_token uuid not null unique,
+  completed_at timestamptz,
+  created_at timestamptz not null default now()
 );
 
 create table public.results (
   id uuid primary key default gen_random_uuid(),
-  participant_id uuid not null
+  participant_id uuid not null unique
     references public.participants(id) on delete cascade,
-  person_id uuid not null,
+  person_id uuid not null references public.people(id),
+  church_id uuid not null references public.churches(id),
   answers jsonb not null,
   scores jsonb not null,
   top_gifts jsonb not null,
   created_at timestamptz not null default now()
 );
 
+create table public.journey_event_types (
+  id uuid primary key,
+  church_id uuid references public.churches(id),
+  internal_key text not null,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table public.journey_events (
+  id uuid primary key default gen_random_uuid(),
+  church_id uuid not null references public.churches(id),
+  person_id uuid not null references public.people(id),
+  person_journey_id uuid references public.person_journeys(id),
+  event_type_id uuid not null references public.journey_event_types(id),
+  title text not null,
+  description text,
+  occurred_at timestamptz not null,
+  origin text not null,
+  source_table text not null,
+  source_record_id text not null,
+  visibility text not null,
+  status text not null,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (source_table, source_record_id)
+);
+
 alter table public.participants enable row level security;
 alter table public.results enable row level security;
 
-create function public.start_spiritual_gifts_assessment(
-  target_church_id uuid,
-  submitted_name text,
-  submitted_phone text,
-  submitted_email text,
-  submitted_church_name text,
-  submitted_city text
+insert into public.churches (id, status)
+values ('10000000-0000-4000-8000-000000000001', 'active');
+
+insert into public.journey_models (
+  id,
+  church_id,
+  is_default,
+  status
 )
-returns table (
-  participant_id uuid,
-  person_id uuid,
-  access_token uuid,
-  reused_existing_person boolean,
-  identity_review_required boolean
+values (
+  '20000000-0000-4000-8000-000000000001',
+  '10000000-0000-4000-8000-000000000001',
+  true,
+  'active'
+);
+
+insert into public.journey_milestones (
+  id,
+  journey_model_id,
+  is_active,
+  position
 )
-language plpgsql
-security definer
-set search_path = ''
-as $function$
-declare
-  created_participant public.participants%rowtype;
-begin
-  insert into public.participants (
-    church_id,
-    name,
-    phone,
-    email,
-    church_name,
-    city
-  )
-  values (
-    target_church_id,
-    submitted_name,
-    submitted_phone,
-    submitted_email,
-    submitted_church_name,
-    submitted_city
-  )
-  returning * into created_participant;
+values
+  (
+    '30000000-0000-4000-8000-000000000001',
+    '20000000-0000-4000-8000-000000000001',
+    true,
+    1
+  ),
+  (
+    '30000000-0000-4000-8000-000000000002',
+    '20000000-0000-4000-8000-000000000001',
+    true,
+    2
+  );
 
-  return query
-  select
-    created_participant.id,
-    created_participant.person_id,
-    created_participant.access_token,
-    false,
-    false;
-end;
-$function$;
-
-alter function public.start_spiritual_gifts_assessment(
-  uuid, text, text, text, text, text
-) owner to postgres;
-
-create function public.complete_spiritual_gifts_assessment(
-  target_participant_id uuid,
-  target_access_token uuid,
-  submitted_answers jsonb,
-  submitted_scores jsonb,
-  submitted_top_gifts jsonb
+insert into public.journey_event_types (
+  id,
+  church_id,
+  internal_key,
+  is_active
 )
-returns table (
-  result_id uuid,
-  person_id uuid
-)
-language plpgsql
-security definer
-set search_path = ''
-as $function$
-declare
-  matched_participant public.participants%rowtype;
-  created_result_id uuid;
-begin
-  select participant_data.*
-  into matched_participant
-  from public.participants as participant_data
-  where participant_data.id = target_participant_id
-    and participant_data.access_token = target_access_token;
-
-  if not found then
-    raise exception using
-      errcode = '28000',
-      message = 'Assessment is not authorized.';
-  end if;
-
-  insert into public.results (
-    participant_id,
-    person_id,
-    answers,
-    scores,
-    top_gifts
-  )
-  values (
-    matched_participant.id,
-    matched_participant.person_id,
-    submitted_answers,
-    submitted_scores,
-    submitted_top_gifts
-  )
-  returning id into created_result_id;
-
-  return query
-  select created_result_id, matched_participant.person_id;
-end;
-$function$;
-
-alter function public.complete_spiritual_gifts_assessment(
-  uuid, uuid, jsonb, jsonb, jsonb
-) owner to postgres;
+values (
+  '40000000-0000-4000-8000-000000000001',
+  null,
+  'spiritual_gifts_test_completed',
+  true
+);

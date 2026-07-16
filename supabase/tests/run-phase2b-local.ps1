@@ -4,10 +4,16 @@ $container = "supabase_db_Meu-Chamado-Codex"
 $database = "phase2b_validation"
 $supabaseDirectory = Split-Path -Parent $PSScriptRoot
 $fixturePath = Join-Path $PSScriptRoot "fixtures\phase2b_dependencies.sql"
-$migrationPath = Join-Path $supabaseDirectory "migrations\202607150001_public_result_sessions.sql"
+$legacyRpcMigrationPath = Join-Path $supabaseDirectory "migrations\202607150000_legacy_spiritual_gifts_rpcs.sql"
+$sessionMigrationPath = Join-Path $supabaseDirectory "migrations\202607150001_public_result_sessions.sql"
 $testPath = Join-Path $PSScriptRoot "public_result_sessions.test.sql"
 
-foreach ($path in @($fixturePath, $migrationPath, $testPath)) {
+foreach ($path in @(
+  $fixturePath,
+  $legacyRpcMigrationPath,
+  $sessionMigrationPath,
+  $testPath
+)) {
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
     throw "Required Phase 2B test file is missing: $path"
   }
@@ -44,7 +50,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 & docker cp $fixturePath "${container}:/tmp/phase2b_dependencies.sql"
-& docker cp $migrationPath "${container}:/tmp/202607150001_public_result_sessions.sql"
+& docker cp $legacyRpcMigrationPath "${container}:/tmp/202607150000_legacy_spiritual_gifts_rpcs.sql"
+& docker cp $sessionMigrationPath "${container}:/tmp/202607150001_public_result_sessions.sql"
 & docker cp $testPath "${container}:/tmp/public_result_sessions.test.sql"
 
 if ($LASTEXITCODE -ne 0) {
@@ -58,6 +65,15 @@ if ($LASTEXITCODE -ne 0) {
 
 if ($LASTEXITCODE -ne 0) {
   throw "The local dependency fixture failed."
+}
+
+& docker exec $container psql `
+  --username postgres --dbname $database `
+  --set ON_ERROR_STOP=1 `
+  --file /tmp/202607150000_legacy_spiritual_gifts_rpcs.sql
+
+if ($LASTEXITCODE -ne 0) {
+  throw "The real legacy spiritual gifts RPC migration failed."
 }
 
 & docker exec $container psql `
@@ -77,9 +93,9 @@ $tapOutput = & docker exec $container psql `
 $testExitCode = $LASTEXITCODE
 $okCount = @($tapOutput | Select-String -Pattern "^ok ").Count
 $notOk = @($tapOutput | Select-String -Pattern "^not ok ")
-$hasPlan = [bool]($tapOutput | Select-String -Pattern "^1\.\.55$")
+$hasPlan = [bool]($tapOutput | Select-String -Pattern "^1\.\.60$")
 
-if ($testExitCode -ne 0 -or $notOk.Count -gt 0 -or $okCount -ne 55 -or -not $hasPlan) {
+if ($testExitCode -ne 0 -or $notOk.Count -gt 0 -or $okCount -ne 60 -or -not $hasPlan) {
   $tapOutput | Where-Object {
     $_ -match "^(not ok|psql:|ERROR:|DETAIL:|CONTEXT:)"
   }
@@ -87,5 +103,6 @@ if ($testExitCode -ne 0 -or $notOk.Count -gt 0 -or $okCount -ne 55 -or -not $has
 }
 
 Write-Output "PHASE2B_MIGRATION_APPLIED=true"
+Write-Output "PHASE2B_REAL_LEGACY_RPCS_APPLIED=true"
 Write-Output "PHASE2B_PGTAP_OK=$okCount"
 Write-Output "PHASE2B_VALIDATION_DATABASE=$database"
