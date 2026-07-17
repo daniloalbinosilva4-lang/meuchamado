@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   ArrowRight,
   CircleCheck,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 type PeoplePageProps = {
@@ -165,38 +167,25 @@ export default async function PeoplePage({
 
   const supabase = await createServerSupabaseClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const contextResult =
+    await resolveCurrentChurchContext(supabase);
 
-  const { data: currentMembership } = user
-    ? await supabase
-        .from("church_memberships")
-        .select(
-          "church_id, person_id, role, status, is_primary",
-        )
-        .eq("auth_user_id", user.id)
-        .eq("status", "active")
-        .order("is_primary", { ascending: false })
-        .limit(1)
-        .maybeSingle()
-    : {
-        data: null,
-      };
+  if (!contextResult.ok) {
+    redirect(
+      contextResult.reason === "unauthenticated"
+        ? "/entrar"
+        : "/acesso-negado",
+    );
+  }
 
-  let peopleQuery = supabase
+  const { context } = contextResult;
+  const peopleQuery = supabase
     .from("people")
     .select(
       "id, full_name, email, phone, situation, city, created_at",
     )
+    .eq("church_id", context.churchId)
     .neq("situation", "archived");
-
-  if (currentMembership?.church_id) {
-    peopleQuery = peopleQuery.eq(
-      "church_id",
-      currentMembership.church_id,
-    );
-  }
 
   const { data: peopleData, error: peopleError } =
     await peopleQuery.order("full_name", {
@@ -212,7 +201,7 @@ export default async function PeoplePage({
           </h1>
 
           <p className="mt-3 text-sm leading-6 text-[#122B4A]/60">
-            {peopleError.message}
+            Tente novamente em alguns instantes.
           </p>
 
           <Button href="/central-pastoral" className="mt-6">
@@ -241,6 +230,7 @@ export default async function PeoplePage({
         .select(
           "person_id, current_milestone_id, responsible_person_id, status",
         )
+        .eq("church_id", context.churchId)
         .in("person_id", personIds)
         .in("status", ["not_started", "active", "paused"]),
 
@@ -249,6 +239,7 @@ export default async function PeoplePage({
         .select(
           "person_id, title, occurred_at, event_type_id",
         )
+        .eq("church_id", context.churchId)
         .in("person_id", personIds)
         .eq("status", "valid")
         .order("occurred_at", { ascending: false }),
@@ -258,6 +249,7 @@ export default async function PeoplePage({
         .select(
           "person_id, title, priority, created_at, responsible_person_id",
         )
+        .eq("church_id", context.churchId)
         .in("person_id", personIds)
         .in("status", ["pending", "in_progress"])
         .order("created_at", { ascending: false }),
@@ -351,8 +343,7 @@ export default async function PeoplePage({
     people.map((person) => [person.id, person]),
   );
 
-  const currentUserPersonId =
-    currentMembership?.person_id ?? null;
+  const currentUserPersonId = context.personId;
 
   const items: PersonListItem[] = people.map((person) => {
     const journey = journeyByPerson.get(person.id);

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { cache } from "react";
 import { connection } from "next/server";
 import {
@@ -16,6 +17,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -270,54 +272,28 @@ export default async function CentralPastoralPage({
   const supabase =
     await createServerSupabaseClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const contextResult =
+    await resolveCurrentChurchContext(supabase);
 
-  const [
-    profileResult,
-    membershipResult,
-    peopleResult,
-  ] = await Promise.all([
-    user
-      ? supabase
-          .from("user_profiles")
-          .select("display_name")
-          .eq("auth_user_id", user.id)
-          .maybeSingle()
-      : Promise.resolve({
-          data: null,
-          error: null,
-        }),
+  if (!contextResult.ok) {
+    redirect(
+      contextResult.reason === "unauthenticated"
+        ? "/entrar"
+        : "/acesso-negado",
+    );
+  }
 
-    user
-      ? supabase
-          .from("church_memberships")
-          .select(
-            "church_id, person_id, role, status, is_primary",
-          )
-          .eq("auth_user_id", user.id)
-          .eq("status", "active")
-          .order("is_primary", {
-            ascending: false,
-          })
-          .limit(1)
-          .maybeSingle()
-      : Promise.resolve({
-          data: null,
-          error: null,
-        }),
-
-    supabase
-      .from("people")
-      .select(
-        "id, full_name, email_normalized, phone_normalized, situation, created_at",
-      )
-      .neq("situation", "archived")
-      .order("created_at", {
-        ascending: true,
-      }),
-  ]);
+  const { context } = contextResult;
+  const peopleResult = await supabase
+    .from("people")
+    .select(
+      "id, full_name, email_normalized, phone_normalized, situation, created_at",
+    )
+    .eq("church_id", context.churchId)
+    .neq("situation", "archived")
+    .order("created_at", {
+      ascending: true,
+    });
 
   if (peopleResult.error) {
     return (
@@ -331,7 +307,7 @@ export default async function CentralPastoralPage({
           </h1>
 
           <p className="mt-3 text-sm leading-6 text-[#122B4A]/60">
-            {peopleResult.error.message}
+            Tente novamente em alguns instantes.
           </p>
 
           <Button href="/" className="mt-6">
@@ -368,6 +344,7 @@ export default async function CentralPastoralPage({
         .select(
           "person_id, current_milestone_id, responsible_person_id, status, updated_at",
         )
+        .eq("church_id", context.churchId)
         .in("person_id", personIds)
         .in("status", [
           "not_started",
@@ -393,6 +370,7 @@ export default async function CentralPastoralPage({
         .select(
           "id, person_id, event_type_id, title, description, occurred_at",
         )
+        .eq("church_id", context.churchId)
         .in("person_id", personIds)
         .eq("status", "valid")
         .order("occurred_at", {
@@ -409,6 +387,7 @@ export default async function CentralPastoralPage({
         .select(
           "id, person_id, title, reason, description, priority, due_at, status, created_at, responsible_person_id",
         )
+        .eq("church_id", context.churchId)
         .in("person_id", personIds)
         .in("status", [
           "pending",
@@ -439,7 +418,7 @@ export default async function CentralPastoralPage({
             </h1>
 
             <p className="mt-3 text-sm leading-6 text-[#122B4A]/60">
-              {firstError?.message}
+              Tente novamente em alguns instantes.
             </p>
 
             <Button href="/pessoas" className="mt-6">
@@ -463,8 +442,7 @@ export default async function CentralPastoralPage({
 
   let churchName = "Sua igreja";
 
-  const churchId =
-    membershipResult.data?.church_id;
+  const churchId = context.churchId;
 
   if (churchId) {
     const { data: church } = await supabase
@@ -610,8 +588,7 @@ export default async function CentralPastoralPage({
   };
 
   const currentUserPersonId =
-    membershipResult.data?.person_id ??
-    null;
+    context.personId;
 
   const myIdentityGroups =
     identityGroups.filter((group) => {
@@ -1057,7 +1034,7 @@ export default async function CentralPastoralPage({
     });
 
   const displayName =
-    profileResult.data?.display_name ??
+    context.displayName ??
     "Líder";
 
   return (

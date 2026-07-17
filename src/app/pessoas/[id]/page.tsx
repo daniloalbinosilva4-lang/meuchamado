@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   ArrowLeft,
   Ban,
@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { CompleteMilestoneButton } from "./CompleteMilestoneButton";
 import { NextStepStatusActions } from "./NextStepStatusActions";
@@ -348,9 +349,18 @@ export default async function PersonJourneyPage({
   const supabase =
     await createServerSupabaseClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const contextResult =
+    await resolveCurrentChurchContext(supabase);
+
+  if (!contextResult.ok) {
+    redirect(
+      contextResult.reason === "unauthenticated"
+        ? "/entrar"
+        : "/acesso-negado",
+    );
+  }
+
+  const { context } = contextResult;
 
   const { data: personData, error: personError } =
     await supabase
@@ -359,34 +369,23 @@ export default async function PersonJourneyPage({
         "id, church_id, full_name, email, phone, city, state, situation",
       )
       .eq("id", id)
+      .eq("church_id", context.churchId)
       .maybeSingle();
 
   if (personError || !personData) {
     notFound();
   }
 
-  let canManageJourney = false;
-
-  if (user) {
-    const { data: membership } = await supabase
-      .from("church_memberships")
-      .select("role, status")
-      .eq("auth_user_id", user.id)
-      .eq("church_id", personData.church_id)
-      .eq("status", "active")
-      .maybeSingle();
-
-    canManageJourney = [
-      "owner",
-      "administrator",
-      "pastor",
-    ].includes(membership?.role ?? "");
-  }
+  const canManageJourney = [
+    "owner",
+    "administrator",
+    "pastor",
+  ].includes(context.role);
 
   const { data: churchData } = await supabase
     .from("churches")
     .select("name")
-    .eq("id", personData.church_id)
+    .eq("id", context.churchId)
     .maybeSingle();
 
   const { data: journeyData } = await supabase
@@ -394,6 +393,7 @@ export default async function PersonJourneyPage({
     .select(
       "id, journey_model_id, current_milestone_id, responsible_person_id, status, progress_percent",
     )
+    .eq("church_id", context.churchId)
     .eq("person_id", id)
     .in("status", [
       "not_started",
@@ -414,8 +414,9 @@ export default async function PersonJourneyPage({
       await supabase
         .from("church_memberships")
         .select("id, person_id, role")
-        .eq("church_id", personData.church_id)
+        .eq("church_id", context.churchId)
         .eq("status", "active")
+        .not("accepted_at", "is", null)
         .not("person_id", "is", null)
         .in("role", [
           "owner",
@@ -448,6 +449,7 @@ export default async function PersonJourneyPage({
           .select(
             "id, full_name, preferred_name, situation",
           )
+          .eq("church_id", context.churchId)
           .in("id", leaderPersonIds)
           .neq("situation", "archived");
 
@@ -583,6 +585,7 @@ export default async function PersonJourneyPage({
       .select(
         "id, title, description, occurred_at, event_type_id, metadata",
       )
+      .eq("church_id", context.churchId)
       .eq("person_id", id)
       .eq("status", "valid")
       .order("occurred_at", {
@@ -594,6 +597,7 @@ export default async function PersonJourneyPage({
       .select(
         "id, title, description, reason, priority, due_at, status, created_at, started_at, completed_at, cancelled_at, cancellation_reason, responsible_person_id",
       )
+      .eq("church_id", context.churchId)
       .eq("person_id", id)
       .order("created_at", {
         ascending: false,
@@ -667,6 +671,7 @@ export default async function PersonJourneyPage({
     const { data } = await supabase
       .from("people")
       .select("full_name")
+      .eq("church_id", context.churchId)
       .eq(
         "id",
         journeyData.responsible_person_id,

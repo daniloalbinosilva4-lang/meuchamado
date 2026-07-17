@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { TeamManagement } from "./TeamManagement";
 
@@ -58,11 +59,13 @@ export default async function AdminPage() {
   const supabase =
     await createServerSupabaseClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const contextResult =
+    await resolveCurrentChurchContext(supabase);
 
-  if (!user) {
+  if (
+    !contextResult.ok &&
+    contextResult.reason === "unauthenticated"
+  ) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5">
         <Card className="max-w-xl text-center">
@@ -85,27 +88,14 @@ export default async function AdminPage() {
     );
   }
 
-  const { data: currentMembership } =
-    await supabase
-      .from("church_memberships")
-      .select(
-        "id, church_id, person_id, role, status, is_primary",
-      )
-      .eq("auth_user_id", user.id)
-      .eq("status", "active")
-      .order("is_primary", {
-        ascending: false,
-      })
-      .limit(1)
-      .maybeSingle();
-
-  const canManageTeam = [
-    "owner",
-    "administrator",
-  ].includes(currentMembership?.role ?? "");
+  const canManageTeam =
+    contextResult.ok &&
+    ["owner", "administrator"].includes(
+      contextResult.context.role,
+    );
 
   if (
-    !currentMembership ||
+    !contextResult.ok ||
     !canManageTeam
   ) {
     return (
@@ -133,6 +123,8 @@ export default async function AdminPage() {
     );
   }
 
+  const { context } = contextResult;
+
   const [
     churchResult,
     membershipsResult,
@@ -142,7 +134,7 @@ export default async function AdminPage() {
       .select("name")
       .eq(
         "id",
-        currentMembership.church_id,
+        context.churchId,
       )
       .maybeSingle(),
 
@@ -153,7 +145,7 @@ export default async function AdminPage() {
       )
       .eq(
         "church_id",
-        currentMembership.church_id,
+        context.churchId,
       )
       .order("created_at", {
         ascending: true,
@@ -171,7 +163,7 @@ export default async function AdminPage() {
           </h1>
 
           <p className="mt-3 text-sm leading-6 text-[#122B4A]/60">
-            {membershipsResult.error.message}
+            Tente novamente em alguns instantes.
           </p>
         </Card>
       </main>
@@ -214,6 +206,7 @@ export default async function AdminPage() {
           .select(
             "id, full_name, preferred_name, email",
           )
+          .eq("church_id", context.churchId)
           .in("id", personIds)
       : Promise.resolve({
           data: [],
@@ -436,9 +429,9 @@ export default async function AdminPage() {
         <section className="mt-8">
           <TeamManagement
             churchName={churchName}
-            currentAuthUserId={user.id}
+            currentAuthUserId={context.authUserId}
             currentRole={
-              currentMembership.role
+              context.role
             }
             members={teamMembers}
           />

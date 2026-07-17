@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
+import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -188,18 +189,18 @@ export async function POST(request: NextRequest) {
 
   const supabase = await createServerSupabaseClient();
 
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
+  const contextResult =
+    await resolveCurrentChurchContext(supabase);
 
-  if (userError || !user) {
+  if (!contextResult.ok) {
     return NextResponse.json(
       {
-        message: "Sua sessão expirou. Entre novamente.",
+        message: contextResult.reason === "unauthenticated"
+          ? "Sua sessão expirou. Entre novamente."
+          : "Acesso não autorizado.",
       },
       {
-        status: 401,
+        status: contextResult.reason === "unauthenticated" ? 401 : 403,
       },
     );
   }
@@ -217,7 +218,7 @@ export async function POST(request: NextRequest) {
   );
 
   if (error) {
-    console.error("Erro ao alterar próximo passo:", error);
+    console.error("Erro ao alterar próximo passo.");
 
     const safeError = getSafeDatabaseError(error.message);
 

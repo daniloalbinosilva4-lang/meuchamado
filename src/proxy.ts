@@ -1,7 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { selectCurrentMembership } from "@/lib/auth/current-church-context-selection";
 
 const protectedRoutePrefixes = [
+  "/admin",
   "/central-pastoral",
   "/pessoas",
 ];
@@ -93,7 +95,7 @@ export async function proxy(request: NextRequest) {
 
   const [
     { data: profile, error: profileError },
-    { data: membership, error: membershipError },
+    { data: memberships, error: membershipError },
   ] = await Promise.all([
     supabase
       .from("user_profiles")
@@ -103,19 +105,21 @@ export async function proxy(request: NextRequest) {
 
     supabase
       .from("church_memberships")
-      .select("church_id, role, status, is_primary")
+      .select(
+        "id, church_id, person_id, role, status, is_primary, accepted_at",
+      )
       .eq("auth_user_id", user.id)
       .eq("status", "active")
-      .order("is_primary", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+      .not("accepted_at", "is", null),
   ]);
+
+  const membershipSelection = selectCurrentMembership(memberships ?? []);
 
   const hasPlatformAccess =
     !profileError &&
     !membershipError &&
     profile?.status === "active" &&
-    Boolean(membership);
+    membershipSelection.ok;
 
   if (pathname === "/entrar") {
     const destinationUrl = request.nextUrl.clone();
@@ -170,6 +174,7 @@ export const config = {
   matcher: [
     "/entrar",
     "/acesso-negado",
+    "/admin/:path*",
     "/central-pastoral/:path*",
     "/pessoas/:path*",
   ],

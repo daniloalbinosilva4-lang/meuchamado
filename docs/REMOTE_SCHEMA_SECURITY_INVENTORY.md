@@ -15,7 +15,7 @@ Todos os objetos sensíveis abaixo tinham owner remoto `postgres`. Nenhuma das
 | Objeto | RLS / policies relevantes | anon | authenticated | service_role | Risco observado |
 |---|---|---|---|---|---|
 | `admins` | RLS; leitura pública e acesso por administrador legado baseado em e-mail | `ALL`; SELECT permitido pela policy | `ALL`; policy autorreferente por e-mail | `ALL` | Crítico: enumeração pública; após remover a policy pública, a policy legada autorreferente não é um mecanismo utilizável de administração. |
-| `church_memberships` | RLS; SELECT apenas da própria associação por `auth.uid()` | `ALL`, sem policy aplicável | `ALL`, limitado pela RLS | `ALL` | Grants amplos; ausência de `accepted_at` nas helpers de acesso. |
+| `church_memberships` | RLS; SELECT apenas da própria associação por `auth.uid()` | `ALL`, sem policy aplicável | `ALL`, limitado pela RLS | `ALL` | No baseline remoto, as helpers não exigem `accepted_at`; a migração local `202607160002` corrige essa condição. |
 | `user_profiles` | RLS; SELECT/UPDATE do próprio perfil | `ALL`, sem policy aplicável | `ALL`, limitado pela RLS | `ALL` | Perfil pode ficar ativo em aceite parcial de convite. |
 | `people` | RLS; SELECT para owner, administrator e pastor da mesma igreja | `ALL`, sem policy aplicável | `ALL`, limitado pela RLS | `ALL` | Código deve manter filtro defensivo por tenant. |
 | `person_journeys` | mesma matriz de owner/administrator/pastor | `ALL`, sem policy aplicável | `ALL`, limitado pela RLS | `ALL` | UUID alvo exige defesa de aplicação e RPC. |
@@ -33,8 +33,8 @@ somente no servidor e sempre derivar a igreja de contexto validado.
 | Função | Modo / search_path | Grants remotos relevantes | Validação interna | Risco |
 |---|---|---|---|---|
 | `lookup_auth_user_id_by_email` | DEFINER / vazio | anon, authenticated, service_role | nenhuma validação de chamador | Crítico: enumeração de conta por e-mail. |
-| `has_active_church_membership` | DEFINER / vazio | anon, authenticated, service_role | `auth.uid()`, status ativo | Não considera aceite explícito. |
-| `has_church_role` | DEFINER / vazio | anon, authenticated, service_role | usuário, igreja, status e papel | Não considera `accepted_at`; grant anon excessivo. |
+| `has_active_church_membership` | DEFINER / vazio | anon, authenticated, service_role | No remoto: `auth.uid()`, status ativo | A migração local `202607160002` acrescenta aceite explícito e perfil ativo; o remoto permanece inalterado. |
+| `has_church_role` | DEFINER / vazio | anon, authenticated, service_role | No remoto: usuário, igreja, status e papel | A migração local `202607160002` acrescenta aceite explícito e perfil ativo; o hardening local remove o grant anon. |
 | `create_manual_next_step` | DEFINER / vazio | anon, authenticated, service_role | exige usuário e papel na igreja do alvo | Grant anon excessivo; corpo bloqueia uso anônimo. |
 | `change_next_step_status` | DEFINER / vazio | anon, authenticated, service_role | exige usuário e papel na igreja do passo | Grant anon excessivo. |
 | `assign_journey_responsible` | DEFINER / vazio | anon, authenticated, service_role | exige usuário e papel na igreja da jornada | Grant anon excessivo. |
@@ -58,10 +58,29 @@ somente no servidor e sempre derivar a igreja de contexto validado.
 ## Riscos ainda abertos
 
 1. Convite sem vínculo individual e aceite não atômico.
-2. Helpers de acesso não exigem `accepted_at`.
-3. Código de páginas ainda necessita filtros server-side por `church_id`.
+2. O endpoint de aceite e o trigger legado aceitam todas as associações ativas
+   pendentes do usuário, sem identificar um convite individual.
+3. Os helpers remotos ainda não exigem `accepted_at`; a correção está somente
+   preparada e validada localmente.
 4. Ausência de `FORCE RLS`; decisões sobre sua adoção exigem teste de owners e
    operações administrativas.
 5. Papéis leader/discipler/cell leader não possuem matriz de leitura equivalente
    nas policies exportadas.
 6. As migrações privadas da sessão pública ainda não existem no remoto.
+
+## Ciclo 2.2A validado localmente
+
+- `202607160002_require_accepted_membership.sql` preserva assinatura, owner
+  `postgres`, `SECURITY DEFINER`, estabilidade, `search_path` vazio e grants
+  endurecidos das duas helpers.
+- As helpers passam a exigir simultaneamente associação ativa, `accepted_at`
+  preenchido e perfil ativo.
+- O contexto server-side seleciona uma única igreja: prefere uma única
+  associação primária elegível e falha de forma fechada diante de ambiguidade.
+- Central Pastoral, Pessoas, detalhe por UUID, novo próximo passo, Admin e APIs
+  pastorais resolvem o contexto aceito antes do acesso; consultas de entidades
+  tenant-aware foram filtradas explicitamente por `church_id`.
+- O UUID conhecido de outra igreja retorna estado genérico de não encontrado.
+- A validação local reproduziu o acesso pendente anterior, comprovou o bloqueio
+  posterior, exercitou rollback e reaplicou a migração em banco descartável.
+- Nenhuma dessas alterações foi aplicada ao Supabase remoto.

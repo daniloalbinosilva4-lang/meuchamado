@@ -2,6 +2,7 @@ import {
   NextResponse,
   type NextRequest,
 } from "next/server";
+import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
@@ -92,43 +93,29 @@ async function getManagementContext() {
   const supabase =
     await createServerSupabaseClient();
 
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
+  const contextResult =
+    await resolveCurrentChurchContext(supabase);
 
-  if (userError || !user) {
+  if (!contextResult.ok) {
     return {
       error: NextResponse.json(
         {
-          message:
-            "Sua sessão expirou. Entre novamente.",
+          message: contextResult.reason === "unauthenticated"
+            ? "Sua sessão expirou. Entre novamente."
+            : "Você não possui permissão para gerenciar a equipe.",
         },
         {
-          status: 401,
+          status: contextResult.reason === "unauthenticated" ? 401 : 403,
         },
       ),
     };
   }
 
-  const { data: membership } =
-    await supabase
-      .from("church_memberships")
-      .select(
-        "id, church_id, person_id, role, status, is_primary",
-      )
-      .eq("auth_user_id", user.id)
-      .eq("status", "active")
-      .order("is_primary", {
-        ascending: false,
-      })
-      .limit(1)
-      .maybeSingle();
+  const { context } = contextResult;
 
   if (
-    !membership ||
     !["owner", "administrator"].includes(
-      membership.role,
+      context.role,
     )
   ) {
     return {
@@ -145,8 +132,13 @@ async function getManagementContext() {
   }
 
   return {
-    user,
-    membership,
+    user: { id: context.authUserId },
+    membership: {
+      id: context.membershipId,
+      church_id: context.churchId,
+      person_id: context.personId,
+      role: context.role,
+    },
     supabase,
   };
 }
@@ -187,10 +179,7 @@ async function writeAuditLog(
     });
 
   if (error) {
-    console.error(
-      "Falha ao registrar auditoria da equipe:",
-      error,
-    );
+    console.error("Falha ao registrar auditoria da equipe.");
   }
 }
 
@@ -311,10 +300,7 @@ export async function POST(
   );
 
   if (lookupError) {
-    console.error(
-      "Erro ao localizar usuário:",
-      lookupError,
-    );
+    console.error("Erro ao localizar usuário.");
 
     return NextResponse.json(
       {
@@ -360,10 +346,7 @@ export async function POST(
       invitationError ||
       !invitationData.user
     ) {
-      console.error(
-        "Erro ao enviar convite:",
-        invitationError,
-      );
+      console.error("Erro ao enviar convite.");
 
       return NextResponse.json(
         {
@@ -397,10 +380,7 @@ export async function POST(
       );
 
     if (getUserError) {
-      console.error(
-        "Erro ao carregar usuário existente:",
-        getUserError,
-      );
+      console.error("Erro ao carregar usuário existente.");
 
       return NextResponse.json(
         {
@@ -429,10 +409,7 @@ export async function POST(
       );
 
     if (accessEmailError) {
-      console.error(
-        "Erro ao enviar novo link de acesso:",
-        accessEmailError,
-      );
+      console.error("Erro ao enviar novo link de acesso.");
 
       return NextResponse.json(
         {
@@ -472,10 +449,7 @@ export async function POST(
     .maybeSingle();
 
   if (existingPersonError) {
-    console.error(
-      "Erro ao procurar pessoa:",
-      existingPersonError,
-    );
+    console.error("Erro ao procurar pessoa.");
 
     return NextResponse.json(
       {
@@ -516,10 +490,7 @@ export async function POST(
       newPersonError ||
       !newPerson
     ) {
-      console.error(
-        "Erro ao criar cadastro da pessoa:",
-        newPersonError,
-      );
+      console.error("Erro ao criar cadastro da pessoa.");
 
       return NextResponse.json(
         {
@@ -550,10 +521,7 @@ export async function POST(
     .maybeSingle();
 
   if (profileLookupError) {
-    console.error(
-      "Erro ao procurar perfil:",
-      profileLookupError,
-    );
+    console.error("Erro ao procurar perfil.");
   } else if (existingProfile) {
     await admin
       .from("user_profiles")
@@ -597,10 +565,7 @@ export async function POST(
     .maybeSingle();
 
   if (membershipLookupError) {
-    console.error(
-      "Erro ao procurar acesso existente:",
-      membershipLookupError,
-    );
+    console.error("Erro ao procurar acesso existente.");
 
     return NextResponse.json(
       {
@@ -673,10 +638,7 @@ export async function POST(
       updateError ||
       !updatedMembership
     ) {
-      console.error(
-        "Erro ao atualizar acesso:",
-        updateError,
-      );
+      console.error("Erro ao atualizar acesso.");
 
       return NextResponse.json(
         {
@@ -748,10 +710,7 @@ export async function POST(
       membershipInsertError ||
       !newMembership
     ) {
-      console.error(
-        "Erro ao criar acesso:",
-        membershipInsertError,
-      );
+      console.error("Erro ao criar acesso.");
 
       return NextResponse.json(
         {
@@ -1024,10 +983,7 @@ export async function PATCH(
     .eq("id", membershipId);
 
   if (updateError) {
-    console.error(
-      "Erro ao atualizar equipe:",
-      updateError,
-    );
+    console.error("Erro ao atualizar equipe.");
 
     return NextResponse.json(
       {

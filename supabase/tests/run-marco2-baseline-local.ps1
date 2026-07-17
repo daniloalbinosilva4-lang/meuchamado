@@ -13,7 +13,10 @@ $files = @(
   (Join-Path $supabaseDirectory "migrations\202607150001_public_result_sessions.sql"),
   (Join-Path $supabaseDirectory "migrations\202607150002_public_result_session_cutover.sql"),
   (Join-Path $supabaseDirectory "migrations\202607160001_security_hardening_grants.sql"),
+  (Join-Path $supabaseDirectory "migrations\202607160002_require_accepted_membership.sql"),
+  (Join-Path $supabaseDirectory "rollback\202607160002_require_accepted_membership_rollback.sql"),
   (Join-Path $PSScriptRoot "marco2_grants_after.test.sql"),
+  (Join-Path $PSScriptRoot "marco2_accepted_membership.test.sql"),
   (Join-Path $PSScriptRoot "marco2_multi_tenant.test.sql")
 )
 
@@ -142,6 +145,29 @@ Invoke-DatabaseFile "202607160001_security_hardening_grants.sql"
 Invoke-DatabaseFile "marco2_grants_after.test.sql"
 Write-Output "MARCO2_STAGE=hardening_applied"
 
+$pendingBefore = [string](
+  Invoke-DatabaseCommand @"
+select set_config(
+  'request.jwt.claim.sub',
+  '11000000-0000-4000-8000-000000000005',
+  false
+);
+set role authenticated;
+select public.has_church_role(
+  '21000000-0000-4000-8000-000000000002',
+  array['pastor']::text[]
+);
+"@ | Where-Object { $_ -match '^(t|f)$' } | Select-Object -Last 1
+).Trim()
+
+if ($pendingBefore -ne "t") {
+  throw "The legacy pending-membership behavior was not reproduced."
+}
+
+Invoke-DatabaseFile "202607160002_require_accepted_membership.sql"
+Invoke-DatabaseFile "marco2_accepted_membership.test.sql"
+Write-Output "MARCO2_STAGE=accepted_membership_required"
+
 Invoke-DatabaseCommand `
   "set role anon; select count(*) from public.admins;" `
   -ExpectFailure | Out-Null
@@ -187,9 +213,35 @@ $pendingAccess = [string](
     Select-Object -Last 1
 ).Trim()
 
-if ($pendingAccess -ne "t") {
-  throw "The expected pending-membership baseline behavior changed unexpectedly."
+if ($pendingAccess -ne "f") {
+  throw "A pending membership still grants access after the migration."
 }
+
+Invoke-DatabaseFile "202607160002_require_accepted_membership_rollback.sql"
+
+$pendingAfterRollback = [string](
+  Invoke-DatabaseCommand @"
+select set_config(
+  'request.jwt.claim.sub',
+  '11000000-0000-4000-8000-000000000005',
+  false
+);
+set role authenticated;
+select public.has_church_role(
+  '21000000-0000-4000-8000-000000000002',
+  array['pastor']::text[]
+);
+"@ | Where-Object { $_ -match '^(t|f)$' } | Select-Object -Last 1
+).Trim()
+
+if ($pendingAfterRollback -ne "t") {
+  throw "The accepted-membership rollback did not restore the previous helper behavior."
+}
+
+Invoke-DatabaseFile "202607160002_require_accepted_membership.sql"
+Invoke-DatabaseFile "marco2_accepted_membership.test.sql"
+Invoke-DatabaseCommand "\i /tmp/marco2_multi_tenant.test.sql" | Out-Null
+Write-Output "MARCO2_ACCEPTED_MEMBERSHIP_ROLLBACK_TESTED=true"
 
 $realDataCounts = [string](
   Invoke-DatabaseCommand @"
@@ -212,6 +264,7 @@ Write-Output "MARCO2_GRANTS_BEFORE_REPRODUCED=true"
 Write-Output "MARCO2_GRANTS_AFTER_HARDENED=true"
 Write-Output "MARCO2_RLS_TENANT_ISOLATION=true"
 Write-Output "MARCO2_SUSPENDED_MEMBERSHIP_BLOCKED=true"
-Write-Output "MARCO2_PENDING_MEMBERSHIP_BLOCKED=false"
+Write-Output "MARCO2_PENDING_MEMBERSHIP_BLOCKED=true"
+Write-Output "MARCO2_NON_ACTIVE_PROFILE_BLOCKED=true"
 Write-Output "MARCO2_REAL_DATA_PRESENT=false"
 Write-Output "MARCO2_VALIDATION_DATABASE=$database"

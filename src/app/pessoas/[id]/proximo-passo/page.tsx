@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   ArrowLeft,
   CircleAlert,
   ClipboardCheck,
 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
+import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { NextStepForm } from "./NextStepForm";
 
@@ -28,10 +29,32 @@ export default async function NewNextStepPage({
 
   const supabase = await createServerSupabaseClient();
 
+  const contextResult =
+    await resolveCurrentChurchContext(supabase);
+
+  if (!contextResult.ok) {
+    redirect(
+      contextResult.reason === "unauthenticated"
+        ? "/entrar"
+        : "/acesso-negado",
+    );
+  }
+
+  const { context } = contextResult;
+
+  if (
+    !["owner", "administrator", "pastor"].includes(
+      context.role,
+    )
+  ) {
+    notFound();
+  }
+
   const { data: person, error: personError } = await supabase
     .from("people")
     .select("id, full_name, situation, church_id")
     .eq("id", id)
+    .eq("church_id", context.churchId)
     .maybeSingle();
 
   if (
@@ -63,6 +86,7 @@ export default async function NewNextStepPage({
           count: "exact",
           head: true,
         })
+        .eq("church_id", context.churchId)
         .eq("person_id", id)
         .in("status", ["pending", "in_progress"]),
 
@@ -71,6 +95,7 @@ export default async function NewNextStepPage({
         .select(
           "id, responsible_person_id, status, updated_at",
         )
+        .eq("church_id", context.churchId)
         .eq("person_id", id)
         .in("status", [
           "not_started",
@@ -86,8 +111,9 @@ export default async function NewNextStepPage({
       supabase
         .from("church_memberships")
         .select("id, person_id, role")
-        .eq("church_id", person.church_id)
+        .eq("church_id", context.churchId)
         .eq("status", "active")
+        .not("accepted_at", "is", null)
         .not("person_id", "is", null)
         .in("role", [
           "owner",
@@ -112,6 +138,7 @@ export default async function NewNextStepPage({
         count: "exact",
         head: true,
       })
+      .eq("church_id", context.churchId)
       .eq("person_id", id)
       .eq("status", "valid")
       .in("event_type_id", giftEventTypeIds);
@@ -143,6 +170,7 @@ export default async function NewNextStepPage({
         .select(
           "id, full_name, preferred_name, situation",
         )
+        .eq("church_id", context.churchId)
         .in("id", leaderPersonIds)
         .neq("situation", "archived");
 
@@ -338,4 +366,3 @@ export default async function NewNextStepPage({
     </main>
   );
 }
-
