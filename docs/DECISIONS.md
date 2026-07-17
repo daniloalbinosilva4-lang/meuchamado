@@ -44,6 +44,25 @@ O Codex pode implementar e testar de forma contínua, parando antes de ações r
 
 Desenvolvimento do projeto pessoal deve ocorrer em equipamento pessoal, evitando dependência e risco em computador corporativo.
 
+## D-012 — Referência visual da Jornada da Pessoa
+
+- Data: 17 de julho de 2026.
+- Contexto: a tela `src/app/pessoas/[id]/page.tsx` já existe, mas sua evolução
+  precisava de uma referência visual e de limites claros de escopo e semântica.
+- Decisão: a imagem
+  `docs/design/references/jornada-da-pessoa-aprovada.png` é a referência visual
+  aprovada para a tela “Jornada da Pessoa”. A especificação funcional está em
+  `docs/design/JORNADA_DA_PESSOA.md`.
+- Limite semântico: “maturidade” significa somente progresso calculado por
+  marcos objetivos, verificáveis e auditáveis da jornada. Nunca é avaliação da
+  espiritualidade, fé, caráter, santidade ou valor da pessoa.
+- Limite de escopo: elementos visuais de módulos pós-MVP ou futuros não são
+  automaticamente autorizados para implementação.
+- Consequências: futuras alterações devem comparar desktop e móvel com a
+  referência, manter nomenclaturas configuráveis, aplicar permissões no
+  servidor e respeitar as classificações de escopo documentadas.
+- Aprovador: fundador, por instrução explícita registrada nesta data.
+
 ## Modelo para novas decisões
 
 - ID e título.
