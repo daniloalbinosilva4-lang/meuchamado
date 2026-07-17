@@ -17,8 +17,24 @@ test("admin resolves tenant context and creates a membership-bound invitation", 
   assert.match(route, /prepare_team_invitation/);
   assert.match(route, /input_actor_membership_id: context\.membership\.id/);
   assert.match(route, /input_actor_auth_user_id: context\.user\.id/);
+  assert.match(route, /new URL\("\/auth\/invite", request\.nextUrl\.origin\)/);
+  assert.doesNotMatch(route, /searchParams\.set\("next"/);
   assert.doesNotMatch(route, /churchId\s*=\s*body\./);
   assert.doesNotMatch(route, /resetPasswordForEmail/);
+});
+
+test("person resolution is tenant-scoped, eligibility-aware and fail-closed", async () => {
+  const migration = await source(
+    "supabase/migrations/202607160003_secure_team_invitations.sql",
+  );
+
+  assert.match(migration, /person\.church_id = actor_membership\.church_id/);
+  assert.match(migration, /person\.email_normalized = normalized_email/);
+  assert.match(migration, /person\.situation in \('active', 'visitor', 'member'\)/);
+  assert.match(migration, /eligible_person_count > 1[\s\S]*?message = 'invalid invitation'/);
+  assert.doesNotMatch(migration, /order by person\.created_at, person\.id[\s\S]*?limit 1/);
+  assert.match(migration, /person_id = target_person_id/);
+  assert.match(migration, /'person_resolution'/);
 });
 
 test("administrator cannot grant administrator and owner remains explicit", async () => {
@@ -39,6 +55,58 @@ test("accept endpoint delegates exactly one atomic invitation and returns generi
   assert.match(route, /Cache-Control": "no-store"/);
 });
 
+test("definitive invitation failures clear the hardened cookie", async () => {
+  const [route, page, callback] = await Promise.all([
+    source("src/app/api/auth/accept-invite/route.ts"),
+    source("src/app/aceitar-convite/page.tsx"),
+    source("src/app/auth/invite/route.ts"),
+  ]);
+
+  assert.match(route, /function clearInvitationCookie/);
+  assert.match(route, /\.\.\.getTeamInvitationCookieOptions\(\)[\s\S]*?maxAge: 0/);
+  assert.match(route, /userError \|\| !user\) return genericFailure\(401, true\)/);
+  assert.match(route, /!isValidTeamInvitationToken\(invitationToken\)[\s\S]*?genericFailure\(400, true\)/);
+  assert.match(route, /if \(!state\) return genericFailure\(400, true\)/);
+  assert.match(route, /error\?\.code === "P0001"/);
+  assert.match(route, /!accepted\?\.accepted_membership_id[\s\S]*?genericFailure\(400, true\)/);
+  assert.match(route, /return clearInvitationCookie\(response\)/);
+  assert.match(page, /redirect\("\/auth\/invite"\)/);
+  assert.match(callback, /rejectInvitation[\s\S]*?maxAge: 0/);
+});
+
+test("correctable and transient failures preserve the invitation cookie", async () => {
+  const [route, page] = await Promise.all([
+    source("src/app/api/auth/accept-invite/route.ts"),
+    source("src/app/aceitar-convite/page.tsx"),
+  ]);
+
+  assert.match(route, /displayName\.length < 3\) return genericFailure\(\)/);
+  assert.match(route, /password\.length < 8\) return genericFailure\(\)/);
+  assert.match(route, /if \(passwordError\) return genericFailure\(\)/);
+  assert.match(route, /if \(stateError\) return genericFailure\(503\)/);
+  assert.match(
+    route,
+    /isDefinitiveInvitationError\(acceptError\) \? 400 : 503[\s\S]*?isDefinitiveInvitationError\(acceptError\)/,
+  );
+  assert.match(page, /invitationStateUnavailable = true/);
+  assert.match(page, /Seu convite foi preservado\./);
+});
+
+test("invalid acceptance state clears through one server redirect without a loop", async () => {
+  const [page, callback, unavailablePage] = await Promise.all([
+    source("src/app/aceitar-convite/page.tsx"),
+    source("src/app/auth/invite/route.ts"),
+    source("src/app/auth/invite/indisponivel/page.tsx"),
+  ]);
+
+  assert.match(page, /redirect\("\/auth\/invite"\)/);
+  assert.match(callback, /NextResponse\.redirect\(destination, 303\)/);
+  assert.match(callback, /"\/auth\/invite\/indisponivel"/);
+  assert.doesNotMatch(callback, /destination\.searchParams/);
+  assert.doesNotMatch(unavailablePage, /redirect\(/);
+  assert.doesNotMatch(unavailablePage, /invitation_token|TEAM_INVITATION_COOKIE/);
+});
+
 test("existing users keep their password while new users may define one", async () => {
   const [adminRoute, acceptRoute, form] = await Promise.all([
     source("src/app/api/admin/team/route.ts"),
@@ -53,19 +121,24 @@ test("existing users keep their password while new users may define one", async 
   assert.doesNotMatch(adminRoute, /resetPasswordForEmail/);
 });
 
-test("invite callback removes credentials from the address before continuing", async () => {
-  const callback = await source("src/app/auth/invite/page.tsx");
+test("invite callback consumes the raw invitation token only on the server", async () => {
+  const callback = await source("src/app/auth/invite/route.ts");
 
-  assert.match(callback, /window\.history\.replaceState/);
-  assert.match(callback, /\/api\/auth\/invitation-session/);
-  assert.doesNotMatch(callback, /"recovery"/);
+  assert.doesNotMatch(callback, /"use client"/);
+  assert.match(callback, /request\.nextUrl\.searchParams\.get\("invitation_token"\)/);
+  assert.match(callback, /validate_team_invitation/);
+  assert.match(callback, /NextResponse\.redirect\(destination, 303\)/);
+  assert.match(callback, /"\/aceitar-convite"/);
+  assert.match(callback, /"\/auth\/invite\/indisponivel"/);
+  assert.doesNotMatch(callback, /searchParams\.get\("next"\)/);
+  assert.doesNotMatch(callback, /NextResponse\.json/);
   assert.doesNotMatch(callback, /console\.(?:log|error|warn)/);
 });
 
 test("opaque invitation cookie is server-only and hardened", async () => {
-  const [helper, sessionRoute] = await Promise.all([
+  const [helper, callback] = await Promise.all([
     source("src/lib/auth/team-invitation-token.ts"),
-    source("src/app/api/auth/invitation-session/route.ts"),
+    source("src/app/auth/invite/route.ts"),
   ]);
 
   assert.match(helper, /import "server-only"/);
@@ -74,10 +147,31 @@ test("opaque invitation cookie is server-only and hardened", async () => {
   assert.match(helper, /httpOnly: true/);
   assert.match(helper, /sameSite: "lax"/);
   assert.match(helper, /secure: process\.env\.NODE_ENV === "production"/);
-  assert.match(sessionRoute, /validate_team_invitation/);
-  assert.match(sessionRoute, /\{ success: true \}/);
-  assert.doesNotMatch(sessionRoute, /token:\s*token/);
-  assert.doesNotMatch(sessionRoute, /console\.(?:log|error|warn)/);
+  assert.match(callback, /response\.cookies\.set\(/);
+  assert.match(callback, /TEAM_INVITATION_COOKIE/);
+  assert.match(callback, /getTeamInvitationCookieOptions\(\)/);
+  assert.match(callback, /Referrer-Policy", "no-referrer"/);
+  assert.match(callback, /Cache-Control", "no-store, max-age=0"/);
+  assert.doesNotMatch(callback, /body:\s*JSON\.stringify/);
+});
+
+test("raw invitation token never reaches a Client Component or a JSON response", async () => {
+  const clientFiles = [
+    "src/app/aceitar-convite/AcceptInviteForm.tsx",
+    "src/app/auth/recovery/page.tsx",
+    "src/app/recuperar-senha/page.tsx",
+    "src/app/redefinir-senha/ResetPasswordForm.tsx",
+  ];
+
+  for (const clientFile of clientFiles) {
+    const contents = await source(clientFile);
+    assert.doesNotMatch(contents, /invitation_token/);
+    assert.doesNotMatch(contents, /TEAM_INVITATION_COOKIE/);
+  }
+
+  const callback = await source("src/app/auth/invite/route.ts");
+  assert.match(callback, /redirectToCleanPath\(request, "\/aceitar-convite"\)/);
+  assert.doesNotMatch(callback, /NextResponse\.json/);
 });
 
 test("server-rendered acceptance exposes only sanitized invitation state", async () => {
@@ -124,7 +218,6 @@ test("pending membership remains blocked by the shared server and proxy gates", 
 
 test("service role secret and raw tokens cannot enter client components", async () => {
   const clientFiles = [
-    "src/app/auth/invite/page.tsx",
     "src/app/auth/recovery/page.tsx",
     "src/app/aceitar-convite/AcceptInviteForm.tsx",
     "src/app/recuperar-senha/page.tsx",

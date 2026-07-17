@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import {
   digestTeamInvitationToken,
+  getTeamInvitationCookieOptions,
   isValidTeamInvitationToken,
   TEAM_INVITATION_COOKIE,
 } from "@/lib/auth/team-invitation-token";
@@ -29,11 +30,33 @@ function isSameOrigin(request: NextRequest): boolean {
   }
 }
 
-function genericFailure(status = 400) {
-  return NextResponse.json(
+function clearInvitationCookie(response: NextResponse): NextResponse {
+  response.cookies.set(TEAM_INVITATION_COOKIE, "", {
+    ...getTeamInvitationCookieOptions(),
+    maxAge: 0,
+  });
+
+  return response;
+}
+
+function genericFailure(
+  status = 400,
+  clearCookie = false,
+) {
+  const response = NextResponse.json(
     { message: "Convite inválido ou indisponível." },
     { status, headers: { "Cache-Control": "no-store" } },
   );
+
+  return clearCookie
+    ? clearInvitationCookie(response)
+    : response;
+}
+
+function isDefinitiveInvitationError(
+  error: { code?: string } | null,
+): boolean {
+  return error?.code === "P0001";
 }
 
 export async function POST(request: NextRequest) {
@@ -60,12 +83,14 @@ export async function POST(request: NextRequest) {
     error: userError,
   } = await supabase.auth.getUser();
 
-  if (userError || !user) return genericFailure(401);
+  if (userError || !user) return genericFailure(401, true);
 
   const cookieStore = await cookies();
   const invitationToken = cookieStore.get(TEAM_INVITATION_COOKIE)?.value ?? "";
 
-  if (!isValidTeamInvitationToken(invitationToken)) return genericFailure();
+  if (!isValidTeamInvitationToken(invitationToken)) {
+    return genericFailure(400, true);
+  }
 
   const admin = createAdminSupabaseClient();
   const tokenDigest = digestTeamInvitationToken(invitationToken);
@@ -80,7 +105,8 @@ export async function POST(request: NextRequest) {
     ? invitationState[0]
     : invitationState;
 
-  if (stateError || !state) return genericFailure();
+  if (stateError) return genericFailure(503);
+  if (!state) return genericFailure(400, true);
 
   if (state.requires_password) {
     if (password.length < 8) return genericFailure();
@@ -104,20 +130,21 @@ export async function POST(request: NextRequest) {
 
   const accepted = Array.isArray(acceptedRows) ? acceptedRows[0] : acceptedRows;
 
-  if (acceptError || !accepted?.accepted_membership_id) return genericFailure();
+  if (acceptError) {
+    return genericFailure(
+      isDefinitiveInvitationError(acceptError) ? 400 : 503,
+      isDefinitiveInvitationError(acceptError),
+    );
+  }
+
+  if (!accepted?.accepted_membership_id) {
+    return genericFailure(400, true);
+  }
 
   const response = NextResponse.json(
     { success: true, message: "Acesso finalizado com sucesso." },
     { status: 200, headers: { "Cache-Control": "no-store" } },
   );
 
-  response.cookies.set(TEAM_INVITATION_COOKIE, "", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: 0,
-  });
-
-  return response;
+  return clearInvitationCookie(response);
 }

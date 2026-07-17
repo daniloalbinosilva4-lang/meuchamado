@@ -293,6 +293,7 @@ declare
   actor_membership public.church_memberships%rowtype;
   target_membership public.church_memberships%rowtype;
   target_person_id uuid;
+  eligible_person_count integer;
   normalized_email text;
   normalized_name text;
   auth_email text;
@@ -345,15 +346,26 @@ begin
     )
   );
 
-  select person.id
-  into target_person_id
+  select count(*)
+  into eligible_person_count
   from public.people person
   where person.church_id = actor_membership.church_id
     and person.email_normalized = normalized_email
-    and person.situation <> 'archived'
-  order by person.created_at, person.id
-  limit 1
-  for update;
+    and person.situation in ('active', 'visitor', 'member');
+
+  if eligible_person_count > 1 then
+    raise exception using errcode = 'P0001', message = 'invalid invitation';
+  end if;
+
+  if eligible_person_count = 1 then
+    select person.id
+    into target_person_id
+    from public.people person
+    where person.church_id = actor_membership.church_id
+      and person.email_normalized = normalized_email
+      and person.situation in ('active', 'visitor', 'member')
+    for update;
+  end if;
 
   if target_person_id is null then
     insert into public.people (
@@ -503,6 +515,9 @@ declare
   auth_email text;
   profile_status text;
   normalized_name text;
+  target_person_id uuid;
+  eligible_person_count integer;
+  person_was_created boolean := false;
   affected_rows integer;
 begin
   normalized_name := trim(coalesce(input_display_name, ''));
@@ -562,6 +577,54 @@ begin
     raise exception using errcode = 'P0001', message = 'invalid invitation';
   end if;
 
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(
+      target_membership.church_id::text || ':' ||
+        target_invitation.invited_email_normalized,
+      0
+    )
+  );
+
+  select count(*)
+  into eligible_person_count
+  from public.people person
+  where person.church_id = target_membership.church_id
+    and person.email_normalized = target_invitation.invited_email_normalized
+    and person.situation in ('active', 'visitor', 'member');
+
+  if eligible_person_count > 1 then
+    raise exception using errcode = 'P0001', message = 'invalid invitation';
+  end if;
+
+  if eligible_person_count = 1 then
+    select person.id
+    into target_person_id
+    from public.people person
+    where person.church_id = target_membership.church_id
+      and person.email_normalized = target_invitation.invited_email_normalized
+      and person.situation in ('active', 'visitor', 'member')
+    for update;
+  else
+    insert into public.people (
+      church_id,
+      full_name,
+      email,
+      origin,
+      situation,
+      metadata
+    ) values (
+      target_membership.church_id,
+      normalized_name,
+      target_invitation.invited_email,
+      'team_invite',
+      'active',
+      pg_catalog.jsonb_build_object('created_from', 'team_invitation_acceptance')
+    )
+    returning id into target_person_id;
+
+    person_was_created := true;
+  end if;
+
   insert into public.user_profiles (
     auth_user_id,
     display_name,
@@ -579,23 +642,23 @@ begin
     updated_at = now()
   where public.user_profiles.status = 'active';
 
-  if target_membership.person_id is not null then
-    update public.people person
-    set
-      full_name = normalized_name,
-      updated_at = now()
-    where person.id = target_membership.person_id
-      and person.church_id = target_membership.church_id;
+  update public.people person
+  set
+    full_name = normalized_name,
+    updated_at = now()
+  where person.id = target_person_id
+    and person.church_id = target_membership.church_id
+    and person.situation in ('active', 'visitor', 'member');
 
-    get diagnostics affected_rows = row_count;
+  get diagnostics affected_rows = row_count;
 
-    if affected_rows <> 1 then
-      raise exception using errcode = 'P0001', message = 'invalid invitation';
-    end if;
+  if affected_rows <> 1 then
+    raise exception using errcode = 'P0001', message = 'invalid invitation';
   end if;
 
   update public.church_memberships membership
   set
+    person_id = target_person_id,
     status = 'active',
     accepted_at = now(),
     suspended_at = null,
@@ -640,7 +703,14 @@ begin
     target_membership.id,
     'team_invitation_accepted',
     jsonb_build_object('accepted', false),
-    jsonb_build_object('invitation_id', target_invitation.id, 'accepted', true)
+    jsonb_build_object(
+      'invitation_id', target_invitation.id,
+      'accepted', true,
+      'person_resolution', case
+        when person_was_created then 'created'
+        else 'reused'
+      end
+    )
   );
 
   return query select target_membership.church_id, target_membership.id;

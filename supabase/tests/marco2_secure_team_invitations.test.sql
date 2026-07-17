@@ -28,7 +28,14 @@ values
   ('11000000-0000-4000-8000-000000000016', 'confirmation@example.test', '{"full_name":"Confirmation"}', null),
   ('11000000-0000-4000-8000-000000000017', 'concurrent@example.test', '{"full_name":"Concurrent"}', now()),
   ('11000000-0000-4000-8000-000000000018', 'prepare@example.test', '{"full_name":"Prepare"}', now()),
-  ('11000000-0000-4000-8000-000000000019', 'prepare-fail@example.test', '{"full_name":"Prepare Fail"}', now());
+  ('11000000-0000-4000-8000-000000000019', 'prepare-fail@example.test', '{"full_name":"Prepare Fail"}', now()),
+  ('11000000-0000-4000-8000-000000000020', 'reuse@example.test', '{"full_name":"Reuse"}', now()),
+  ('11000000-0000-4000-8000-000000000021', 'ambiguous@example.test', '{"full_name":"Ambiguous"}', now()),
+  ('11000000-0000-4000-8000-000000000022', 'other-church@example.test', '{"full_name":"Other Church"}', now()),
+  ('11000000-0000-4000-8000-000000000023', 'inactive-person@example.test', '{"full_name":"Inactive Person"}', now()),
+  ('11000000-0000-4000-8000-000000000024', 'mixed-person@example.test', '{"full_name":"Mixed Person"}', now()),
+  ('11000000-0000-4000-8000-000000000025', 'accept-ambiguous@example.test', '{"full_name":"Accept Ambiguous"}', now()),
+  ('11000000-0000-4000-8000-000000000026', 'archived-after-prepare@example.test', '{"full_name":"Archived After Prepare"}', now());
 
 insert into public.church_memberships (
   id, church_id, auth_user_id, role, status, is_primary, invited_at, accepted_at
@@ -292,6 +299,240 @@ select invitation_test.assert_true(
   and (select count(*) = 0 from public.church_memberships where auth_user_id = '11000000-0000-4000-8000-000000000019')
   and (select count(*) = 0 from public.church_team_invitations where token_digest = decode(repeat('28', 32), 'hex')),
   'failed preparation left person, membership or invitation behind'
+);
+
+-- Zero eligible candidates creates exactly one active person.
+select invitation_test.assert_true(
+  (select count(*) = 1
+   from public.people
+   where church_id = '21000000-0000-4000-8000-000000000001'
+     and email_normalized = 'prepare@example.test'
+     and situation = 'active'),
+  'zero-candidate preparation did not create one active person'
+);
+
+-- Exactly one eligible candidate in the actor church is reused.
+insert into public.people (
+  id, church_id, full_name, email, origin, situation
+) values (
+  '51000000-0000-4000-8000-000000000020',
+  '21000000-0000-4000-8000-000000000001',
+  'Existing Reuse Name', 'reuse@example.test', 'local_test', 'active'
+);
+select * from public.prepare_team_invitation(
+  '41000000-0000-4000-8000-000000000001',
+  '11000000-0000-4000-8000-000000000001',
+  'reuse@example.test', '11000000-0000-4000-8000-000000000020',
+  'Invited Reuse Name', 'pastor', decode(repeat('29', 32), 'hex'),
+  now() + interval '1 day', false
+);
+select invitation_test.assert_true(
+  (select count(*) = 1
+   from public.people
+   where church_id = '21000000-0000-4000-8000-000000000001'
+     and email_normalized = 'reuse@example.test')
+  and (select person_id = '51000000-0000-4000-8000-000000000020'
+       from public.church_memberships
+       where auth_user_id = '11000000-0000-4000-8000-000000000020'
+         and church_id = '21000000-0000-4000-8000-000000000001')
+  and (select full_name = 'Existing Reuse Name'
+       from public.people where id = '51000000-0000-4000-8000-000000000020'),
+  'single eligible person was not reused without an early name overwrite'
+);
+
+-- More than one eligible candidate in the same church fails atomically.
+insert into public.people (
+  id, church_id, full_name, email, origin, situation
+) values
+  ('51000000-0000-4000-8000-000000000021', '21000000-0000-4000-8000-000000000001', 'Ambiguous One', 'ambiguous@example.test', 'local_test', 'active'),
+  ('51000000-0000-4000-8000-000000000022', '21000000-0000-4000-8000-000000000001', 'Ambiguous Two', 'ambiguous@example.test', 'local_test', 'member');
+do $ambiguous_prepare$
+begin
+  begin
+    perform public.prepare_team_invitation(
+      '41000000-0000-4000-8000-000000000001',
+      '11000000-0000-4000-8000-000000000001',
+      'ambiguous@example.test', '11000000-0000-4000-8000-000000000021',
+      'Wrong Overwrite', 'pastor', decode(repeat('30', 32), 'hex'),
+      now() + interval '1 day', false
+    );
+    raise exception 'ambiguous preparation was accepted';
+  exception when sqlstate 'P0001' then null;
+  end;
+end;
+$ambiguous_prepare$;
+select invitation_test.assert_true(
+  (select count(*) = 0 from public.church_memberships
+   where auth_user_id = '11000000-0000-4000-8000-000000000021')
+  and (select count(*) = 0 from public.church_team_invitations
+       where token_digest = decode(repeat('30', 32), 'hex'))
+  and (select count(*) = 2 from public.people
+       where church_id = '21000000-0000-4000-8000-000000000001'
+         and email_normalized = 'ambiguous@example.test'
+         and full_name in ('Ambiguous One', 'Ambiguous Two')),
+  'ambiguous preparation wrote state or changed a candidate name'
+);
+
+-- The same e-mail in another church is not a candidate for this tenant.
+insert into public.people (
+  id, church_id, full_name, email, origin, situation
+) values (
+  '51000000-0000-4000-8000-000000000023',
+  '21000000-0000-4000-8000-000000000002',
+  'Other Church Existing', 'other-church@example.test', 'local_test', 'active'
+);
+select * from public.prepare_team_invitation(
+  '41000000-0000-4000-8000-000000000001',
+  '11000000-0000-4000-8000-000000000001',
+  'other-church@example.test', '11000000-0000-4000-8000-000000000022',
+  'Current Church New', 'pastor', decode(repeat('31', 32), 'hex'),
+  now() + interval '1 day', false
+);
+select invitation_test.assert_true(
+  (select count(*) = 1 from public.people
+   where church_id = '21000000-0000-4000-8000-000000000001'
+     and email_normalized = 'other-church@example.test')
+  and (select count(*) = 1 from public.people
+       where church_id = '21000000-0000-4000-8000-000000000002'
+         and email_normalized = 'other-church@example.test'
+         and full_name = 'Other Church Existing'),
+  'person from another church affected candidate resolution'
+);
+
+-- Inactive-only candidates are preserved and a new active person is created.
+insert into public.people (
+  id, church_id, full_name, email, origin, situation
+) values (
+  '51000000-0000-4000-8000-000000000024',
+  '21000000-0000-4000-8000-000000000001',
+  'Inactive Original', 'inactive-person@example.test', 'local_test', 'inactive'
+);
+select * from public.prepare_team_invitation(
+  '41000000-0000-4000-8000-000000000001',
+  '11000000-0000-4000-8000-000000000001',
+  'inactive-person@example.test', '11000000-0000-4000-8000-000000000023',
+  'New Active Person', 'pastor', decode(repeat('32', 32), 'hex'),
+  now() + interval '1 day', false
+);
+select invitation_test.assert_true(
+  (select count(*) = 2 from public.people
+   where church_id = '21000000-0000-4000-8000-000000000001'
+     and email_normalized = 'inactive-person@example.test')
+  and (select full_name = 'Inactive Original' and situation = 'inactive'
+       from public.people where id = '51000000-0000-4000-8000-000000000024')
+  and (select count(*) = 1 from public.people
+       where church_id = '21000000-0000-4000-8000-000000000001'
+         and email_normalized = 'inactive-person@example.test'
+         and situation = 'active'),
+  'inactive person was reused or changed by preparation'
+);
+
+-- One active and one archived person resolves only to the active candidate.
+insert into public.people (
+  id, church_id, full_name, email, origin, situation
+) values
+  ('51000000-0000-4000-8000-000000000025', '21000000-0000-4000-8000-000000000001', 'Mixed Active', 'mixed-person@example.test', 'local_test', 'active'),
+  ('51000000-0000-4000-8000-000000000026', '21000000-0000-4000-8000-000000000001', 'Mixed Archived', 'mixed-person@example.test', 'local_test', 'archived');
+select * from public.prepare_team_invitation(
+  '41000000-0000-4000-8000-000000000001',
+  '11000000-0000-4000-8000-000000000001',
+  'mixed-person@example.test', '11000000-0000-4000-8000-000000000024',
+  'Mixed Invitation', 'pastor', decode(repeat('33', 32), 'hex'),
+  now() + interval '1 day', false
+);
+select invitation_test.assert_true(
+  (select person_id = '51000000-0000-4000-8000-000000000025'
+   from public.church_memberships
+   where auth_user_id = '11000000-0000-4000-8000-000000000024')
+  and (select full_name = 'Mixed Archived'
+       from public.people where id = '51000000-0000-4000-8000-000000000026'),
+  'archived person was selected or changed when one active candidate existed'
+);
+
+-- Ambiguity introduced after preparation is rechecked during acceptance.
+insert into public.people (
+  id, church_id, full_name, email, origin, situation
+) values (
+  '51000000-0000-4000-8000-000000000027',
+  '21000000-0000-4000-8000-000000000001',
+  'Accept Original', 'accept-ambiguous@example.test', 'local_test', 'active'
+);
+select * from public.prepare_team_invitation(
+  '41000000-0000-4000-8000-000000000001',
+  '11000000-0000-4000-8000-000000000001',
+  'accept-ambiguous@example.test', '11000000-0000-4000-8000-000000000025',
+  'Accept Attempt', 'pastor', decode(repeat('34', 32), 'hex'),
+  now() + interval '1 day', false
+);
+insert into public.people (
+  id, church_id, full_name, email, origin, situation
+) values (
+  '51000000-0000-4000-8000-000000000028',
+  '21000000-0000-4000-8000-000000000001',
+  'Accept Duplicate', 'accept-ambiguous@example.test', 'local_test', 'visitor'
+);
+do $ambiguous_accept$
+begin
+  begin
+    perform public.accept_team_invitation(
+      decode(repeat('34', 32), 'hex'),
+      '11000000-0000-4000-8000-000000000025',
+      'Wrong Accepted Name'
+    );
+    raise exception 'ambiguous acceptance succeeded';
+  exception when sqlstate 'P0001' then null;
+  end;
+end;
+$ambiguous_accept$;
+select invitation_test.assert_true(
+  (select count(*) = 2 from public.people
+   where church_id = '21000000-0000-4000-8000-000000000001'
+     and email_normalized = 'accept-ambiguous@example.test'
+     and full_name in ('Accept Original', 'Accept Duplicate'))
+  and (select accepted_at is null from public.church_memberships
+       where auth_user_id = '11000000-0000-4000-8000-000000000025')
+  and (select consumed_at is null from public.church_team_invitations
+       where token_digest = decode(repeat('34', 32), 'hex'))
+  and (select count(*) = 0 from public.church_team_audit_logs
+       where target_membership_id = (
+         select id from public.church_memberships
+         where auth_user_id = '11000000-0000-4000-8000-000000000025'
+       ) and action = 'team_invitation_accepted'),
+  'ambiguous acceptance was not atomic or overwrote a person'
+);
+
+-- A person archived after preparation is preserved; acceptance creates a new active person.
+select * from public.prepare_team_invitation(
+  '41000000-0000-4000-8000-000000000001',
+  '11000000-0000-4000-8000-000000000001',
+  'archived-after-prepare@example.test', '11000000-0000-4000-8000-000000000026',
+  'Prepared Before Archive', 'pastor', decode(repeat('35', 32), 'hex'),
+  now() + interval '1 day', false
+);
+update public.people
+set situation = 'archived', full_name = 'Archived Preserved'
+where church_id = '21000000-0000-4000-8000-000000000001'
+  and email_normalized = 'archived-after-prepare@example.test';
+select * from public.accept_team_invitation(
+  decode(repeat('35', 32), 'hex'),
+  '11000000-0000-4000-8000-000000000026',
+  'Accepted Replacement'
+);
+select invitation_test.assert_true(
+  (select count(*) = 2 from public.people
+   where church_id = '21000000-0000-4000-8000-000000000001'
+     and email_normalized = 'archived-after-prepare@example.test')
+  and (select count(*) = 1 from public.people
+       where church_id = '21000000-0000-4000-8000-000000000001'
+         and email_normalized = 'archived-after-prepare@example.test'
+         and situation = 'archived' and full_name = 'Archived Preserved')
+  and (select count(*) = 1 from public.people
+       where church_id = '21000000-0000-4000-8000-000000000001'
+         and email_normalized = 'archived-after-prepare@example.test'
+         and situation = 'active' and full_name = 'Accepted Replacement')
+  and (select accepted_at is not null from public.church_memberships
+       where auth_user_id = '11000000-0000-4000-8000-000000000026'),
+  'acceptance did not preserve archived data and create a new active person'
 );
 
 -- Invitation reserved for the separate concurrent-session test.

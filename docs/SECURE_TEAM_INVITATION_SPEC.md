@@ -14,10 +14,27 @@ associação e uma igreja. A FK composta `(membership_id, church_id)` impede
 troca de tenant. O registro contém e-mail normalizado, usuário Auth convidado,
 expiração, consumo, revogação, atores e metadados mínimos.
 
-O token bruto possui 256 bits aleatórios, é entregue ao fluxo Auth e permanece
-por poucos minutos em cookie `HttpOnly`, `SameSite=Lax` e `Secure` em produção.
-O banco recebe apenas SHA-256 de 32 bytes. Token bruto não é persistido em
-tabela, auditoria, resposta JSON ou componente cliente.
+O token bruto possui 256 bits aleatórios e pode existir transitoriamente no
+link entregue pelo Supabase Auth. O primeiro destino da aplicação é o Route
+Handler server-only `GET /auth/invite`: ele valida o formato, conclui a sessão
+Auth por `code` ou `token_hash`, confere token e identidade no banco e grava o
+token somente em cookie `HttpOnly`, `SameSite=Lax` e `Secure` em produção.
+
+O Route Handler responde com `303` para `/aceitar-convite`, sem parâmetros, e
+aplica `Cache-Control: no-store` e `Referrer-Policy: no-referrer`. O token bruto
+não chega a Client Components, props, estado, HTML, JSON ou corpo de `fetch` e
+não permanece na URL depois desse primeiro redirecionamento. O banco recebe
+apenas SHA-256 de 32 bytes; nenhum valor bruto é persistido em tabela,
+auditoria ou log da aplicação.
+
+O cookie é apagado com os mesmos atributos de `path`, `HttpOnly`, `SameSite` e
+`Secure` após aceite, rejeição definitiva, replay, expiração, revogação,
+identidade incompatível ou estado inválido detectado pela página. A página
+encaminha esses estados de volta ao Route Handler, que limpa o cookie e termina
+em `/auth/invite/indisponivel`, evitando loop. Validação de formulário, senha
+ou falha transitória de infraestrutura preserva o cookie para uma repetição
+segura; somente o código genérico de negócio `P0001` é classificado como
+rejeição definitiva do RPC.
 
 Existe no máximo um convite aberto por associação. Novo convite revoga o
 anterior; expirado, revogado, consumido, alterado ou atribuído a outra
@@ -33,11 +50,18 @@ somente owner concede administrator.
 Na mesma transação PostgreSQL, a função:
 
 1. serializa convites equivalentes com lock transacional;
-2. localiza ou cria a pessoa na igreja correta;
-3. localiza ou cria a associação pendente;
-4. revoga convite aberto anterior;
-5. cria o convite individual;
-6. registra auditoria.
+2. conta pessoas elegíveis na igreja correta pelo e-mail normalizado;
+3. cria uma pessoa quando não existe candidata elegível, reutiliza somente
+   quando existe exatamente uma e falha de forma genérica quando existe mais
+   de uma;
+4. localiza ou cria a associação pendente;
+5. revoga convite aberto anterior;
+6. cria o convite individual;
+7. registra auditoria.
+
+Somente pessoas `active`, `visitor` ou `member` são elegíveis. Pessoas
+`inactive` ou `archived` são preservadas e não recebem alteração de nome. A
+busca nunca cruza `church_id` e nunca escolhe silenciosamente a primeira linha.
 
 Falha de auditoria ou de qualquer escrita reverte pessoa, associação e
 convite. Criação do usuário e envio de e-mail pertencem ao Supabase Auth e não
@@ -47,9 +71,15 @@ podem participar dessa transação PostgreSQL; esse limite é tratado no cutover
 
 `accept_team_invitation` bloqueia convite e associação com `FOR UPDATE`,
 confere digest, validade, revogação, consumo, e-mail, usuário Auth, igreja,
-associação, perfil e status. Em uma transação, atualiza perfil e pessoa
-vinculada quando permitido, aceita somente a associação alvo, consome somente
-o convite alvo e grava uma auditoria.
+associação, perfil e status. Antes de alterar qualquer nome, repete sob lock a
+resolução de pessoa pelo mesmo `church_id`, e-mail normalizado e estados
+elegíveis. Ambiguidade surgida depois da preparação aborta toda a transação.
+Quando a pessoa anteriormente vinculada ficou inativa ou arquivada e não há
+outra candidata elegível, o aceite cria uma nova pessoa ativa e preserva o
+registro anterior. Em uma transação, atualiza perfil e a pessoa inequivocamente
+resolvida, aceita somente a associação alvo, consome somente o convite alvo e
+grava auditoria sanitizada com apenas o tipo de resolução (`created` ou
+`reused`).
 
 Nenhum `UPDATE` global por `auth_user_id AND accepted_at IS NULL` permanece no
 fluxo seguro. O trigger legado de confirmação é removido pela migração.
@@ -87,11 +117,16 @@ em rotas server-side após autenticação e validação de contexto.
 - falhas forçadas em auditoria e perfil com rollback total;
 - confirmação de e-mail sem aceite automático;
 - preparação transacional de pessoa, associação e convite;
+- zero, uma e múltiplas pessoas candidatas na mesma igreja;
+- mesmo e-mail em igrejas diferentes, pessoa inativa/arquivada e combinação de
+  candidata ativa com arquivada;
+- ambiguidade criada entre preparação e aceite, sem sobrescrever nome e com
+  rollback total;
 - duas sessões PostgreSQL concorrentes com um sucesso, uma rejeição, um
   consumo e uma auditoria;
 - catálogos, owners, `SECURITY DEFINER`, `search_path`, RLS e grants;
-- contratos da aplicação, cookie, mensagens genéricas e ausência de segredo em
-  componentes cliente.
+- contratos da aplicação, redirecionamento server-only, cookie, mensagens
+  genéricas e ausência do token bruto em componentes cliente, HTML ou JSON.
 
 Os testes não enviam e-mail real. A preservação de senha do usuário existente
 é comprovada pelo contrato da aplicação; o fixture Auth sanitizado não possui
@@ -108,6 +143,14 @@ coluna de senha e, portanto, não simula o armazenamento interno de credenciais.
 - Limites de e-mail/OTP do Supabase Auth protegem o transporte; rate limiting
   adicional por igreja/origem deve ser avaliado antes da exposição em escala.
 - A implantação depende de validar URLs permitidas e templates Auth no ambiente
-  controlado, sem expor tokens em analytics ou logs de borda.
+  controlado. O template precisa entregar `code` ou `token_hash` ao Route
+  Handler; fluxo implícito que dependa de fragmento no navegador não é
+  compatível com o contrato server-only.
+- O token transitório do link não pode ser capturado por analytics, proxy,
+  observabilidade, CDN ou logs de borda. A aplicação não o registra, mas essa
+  garantia operacional exige inspeção manual do ambiente.
+- Duplicidades existentes de pessoa não são corrigidas pelo convite. O fluxo
+  falha fechado; a resolução administrativa está proposta separadamente em
+  `TEAM_INVITATION_DUPLICATE_PEOPLE_RESOLUTION.md`.
 
 Esta implementação local não autoriza SQL remoto, deploy nem ativação.

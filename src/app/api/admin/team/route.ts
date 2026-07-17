@@ -298,7 +298,6 @@ export async function POST(
   ).toISOString();
   const redirectTo = new URL("/auth/invite", request.nextUrl.origin);
 
-  redirectTo.searchParams.set("next", "/aceitar-convite");
   redirectTo.searchParams.set("invitation_token", invitationToken);
 
   const {

@@ -15,6 +15,9 @@ libera acesso ministerial.
   esquema controlado;
 - URLs `/auth/invite` e `/auth/recovery` permitidas no Supabase Auth;
 - templates de convite, magic link e recovery revisados sem PII desnecessária;
+- callbacks de convite e magic link confirmados em modo server-compatible por
+  `code` ou `token_hash`, sem depender de token em fragmento processado no
+  navegador;
 - logs e analytics confirmados sem query string sensível;
 - janela sem emissão manual de convites durante a troca;
 - responsáveis por banco, aplicação, Auth e rollback identificados.
@@ -25,7 +28,10 @@ Nenhuma dessas verificações locais substitui aprovação para produção.
 
 1. Suspender operacionalmente novos convites no painel.
 2. Registrar métricas agregadas de associações pendentes e convites, sem PII.
-3. Aplicar a migração de banco em transação e validar catálogos, RLS e grants.
+3. Aplicar e validar, nesta ordem, `202607160001_security_hardening_grants.sql`,
+   `202607160002_require_accepted_membership.sql` e
+   `202607160003_secure_team_invitations.sql`. Cada migração deve concluir sem
+   erro antes da próxima; o último arquivo já possui transação própria.
 4. Publicar a aplicação que chama `prepare_team_invitation` e
    `accept_team_invitation`.
 5. Executar smoke test com contas fictícias controladas: usuário novo, usuário
@@ -43,6 +49,9 @@ duas etapas deve ocorrer em janela controlada sem novos convites.
 - Novo usuário autentica pelo convite nativo e define senha somente quando
   necessário.
 - Usuário existente autentica por magic link e mantém a senha atual.
+- O primeiro acesso a `/auth/invite` ocorre em Route Handler server-only; após
+  validar autenticação, identidade e convite, responde `303` para
+  `/aceitar-convite` sem token na URL.
 - A tela mostra somente igreja e papel.
 - Expirado, revogado, consumido, alterado ou pertencente a outro usuário recebe
   a mesma mensagem genérica.
@@ -57,6 +66,10 @@ duas etapas deve ocorrer em janela controlada sem novos convites.
 - nenhum trigger de confirmação global em `auth.users`;
 - RLS forçada e nenhum grant direto para `anon`/`authenticated`;
 - cookies `HttpOnly`, `SameSite=Lax`, `Secure` em produção;
+- cookie removido no sucesso e em falhas definitivas, mas preservado em erro
+  corrigível de formulário ou indisponibilidade transitória;
+- resposta intermediária `303`, `no-store`, `Referrer-Policy: no-referrer` e
+  destino sem query string;
 - respostas privadas com `no-store` e sem IDs internos ou tokens;
 - login, logout, convite, aceite e recovery funcionando separadamente.
 
@@ -85,6 +98,10 @@ mais de uma igreja. Portanto:
 - mais de uma associação alterada por link;
 - mais de um consumo/auditoria em concorrência;
 - token ou segredo em log, HTML ou JSON;
+- token bruto chegando a Client Component, corpo de `fetch` ou URL depois do
+  redirecionamento intermediário;
+- mais de uma pessoa elegível para o mesmo e-mail e igreja sem resolução
+  administrativa;
 - recovery altera associação;
 - usuário existente é obrigado a trocar senha;
 - URLs/templates Auth não foram validados;
@@ -97,6 +114,12 @@ depois da emissão Auth pode deixar usuário ou mensagem sem convite utilizável
 mas não concede associação: o modelo falha fechado. O envio real, allow-list
 de URLs, templates e observabilidade só podem ser comprovados em ambiente
 controlado mediante autorização específica.
+
+Duplicidades de pessoa não são deduplicadas pela migração. Zero candidatas
+elegíveis cria uma pessoa, uma candidata é reutilizada e múltiplas candidatas
+fazem a operação falhar de forma genérica e atômica. O procedimento futuro de
+resolução está em `TEAM_INVITATION_DUPLICATE_PEOPLE_RESOLUTION.md` e não faz
+parte do cutover automático.
 
 Este documento é um plano. Não executa deploy, SQL remoto, envio real ou
 ativação de funcionalidade.

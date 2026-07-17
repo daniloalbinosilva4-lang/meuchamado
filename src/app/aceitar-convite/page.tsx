@@ -39,7 +39,7 @@ export default async function AcceptInvitePage() {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect("/entrar?redirectTo=/aceitar-convite");
+    redirect("/auth/invite");
   }
 
   const cookieStore = await cookies();
@@ -50,7 +50,11 @@ export default async function AcceptInvitePage() {
     requires_password: boolean;
   } | null = null;
 
-  if (isValidTeamInvitationToken(invitationToken)) {
+  let invitationStateUnavailable = false;
+
+  if (!isValidTeamInvitationToken(invitationToken)) {
+    redirect("/auth/invite");
+  } else {
     const admin = createAdminSupabaseClient();
     const { data, error } = await admin.rpc("get_team_invitation_state", {
       input_token_digest: digestTeamInvitationToken(invitationToken),
@@ -58,25 +62,33 @@ export default async function AcceptInvitePage() {
     });
     const row = Array.isArray(data) ? data[0] : data;
 
-    if (!error && row) {
+    if (error) {
+      invitationStateUnavailable = true;
+    } else if (row) {
       invitationState = row;
+    } else {
+      redirect("/auth/invite");
     }
   }
 
-  if (!invitationState) {
+  if (invitationStateUnavailable) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5 py-10 text-[#122B4A]">
         <Card className="w-full max-w-xl text-center">
           <CircleAlert className="mx-auto h-12 w-12 text-amber-700" />
           <h1 className="mt-5 text-3xl font-black text-[#0B1D36]">
-            Convite indisponível
+            Não foi possível validar agora
           </h1>
           <p className="mt-4 leading-7 text-[#122B4A]/65">
-            Solicite um novo convite ao administrador da igreja.
+            Tente novamente em alguns instantes. Seu convite foi preservado.
           </p>
         </Card>
       </main>
     );
+  }
+
+  if (!invitationState) {
+    redirect("/auth/invite");
   }
 
   return (

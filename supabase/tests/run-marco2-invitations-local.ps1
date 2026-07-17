@@ -72,6 +72,16 @@ if ($state -ne "1|1|1") {
   throw "Concurrent acceptance left an invalid persisted state: $state"
 }
 
+$acceptedAuditCountBeforeRollback = (& docker exec $container psql `
+  --username postgres --dbname $database `
+  --set ON_ERROR_STOP=1 --no-psqlrc --tuples-only --no-align --command `
+  "select count(*) from public.church_team_audit_logs where action = 'team_invitation_accepted';" |
+  Select-Object -Last 1).Trim()
+
+if ($acceptedAuditCountBeforeRollback -notmatch '^\d+$') {
+  throw "Could not establish the pre-rollback invitation audit count."
+}
+
 & docker exec $container psql --username postgres --dbname $database `
   --set ON_ERROR_STOP=1 --no-psqlrc --quiet `
   --file /tmp/202607160003_secure_team_invitations_rollback.sql
@@ -89,7 +99,7 @@ select concat_ws('|',
 );
 "@ | Select-Object -Last 1).Trim()
 
-if ($rollbackState -ne "1|1|2|1|0|1") {
+if ($rollbackState -ne "1|1|$acceptedAuditCountBeforeRollback|1|0|1") {
   throw "Invitation rollback did not preserve data or restore the emergency state: $rollbackState"
 }
 
