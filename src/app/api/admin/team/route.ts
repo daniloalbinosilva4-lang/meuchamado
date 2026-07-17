@@ -3,6 +3,11 @@ import {
   type NextRequest,
 } from "next/server";
 import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
+import {
+  createTeamInvitationToken,
+  digestTeamInvitationToken,
+  TEAM_INVITATION_EXPIRES_HOURS,
+} from "@/lib/auth/team-invitation-token";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
@@ -13,7 +18,7 @@ const allAssignableRoles = new Set([
   "pastor",
   "leader",
   "discipler",
-  "cell_leader",
+  "ministry_leader",
 ]);
 
 type TeamRequestBody = {
@@ -286,8 +291,15 @@ export async function POST(
     );
   }
 
-  const admin =
-    createAdminSupabaseClient();
+  const admin = createAdminSupabaseClient();
+  const invitationToken = createTeamInvitationToken();
+  const expiresAt = new Date(
+    Date.now() + TEAM_INVITATION_EXPIRES_HOURS * 60 * 60 * 1000,
+  ).toISOString();
+  const redirectTo = new URL("/auth/invite", request.nextUrl.origin);
+
+  redirectTo.searchParams.set("next", "/aceitar-convite");
+  redirectTo.searchParams.set("invitation_token", invitationToken);
 
   const {
     data: existingAuthUserId,
@@ -313,18 +325,11 @@ export async function POST(
     );
   }
 
-  let authUserId =
-    typeof existingAuthUserId === "string"
-      ? existingAuthUserId
-      : null;
-
-  let authUserConfirmed = false;
-  let invitationWasSent = false;
-  let accessEmailWasSent = false;
-
-  const redirectTo =
-    `${request.nextUrl.origin}` +
-    "/auth/invite?next=/aceitar-convite";
+  let authUserId = typeof existingAuthUserId === "string"
+    ? existingAuthUserId
+    : null;
+  let isNewAuthUser = false;
+  let requiresPassword = false;
 
   if (!authUserId) {
 
@@ -338,7 +343,7 @@ export async function POST(
           data: {
             display_name: name,
           },
-          redirectTo,
+          redirectTo: redirectTo.toString(),
         },
       );
 
@@ -350,9 +355,7 @@ export async function POST(
 
       return NextResponse.json(
         {
-          message:
-            invitationError?.message ??
-            "Não foi possível enviar o convite.",
+          message: "Não foi possível enviar o convite.",
         },
         {
           status: 400,
@@ -363,395 +366,66 @@ export async function POST(
     authUserId =
       invitationData.user.id;
 
-    authUserConfirmed = Boolean(
-      invitationData.user
-        .email_confirmed_at,
-    );
-
-    invitationWasSent = true;
-    accessEmailWasSent = true;
+    isNewAuthUser = true;
+    requiresPassword = true;
   } else {
-    const {
-      data: existingUserData,
-      error: getUserError,
-    } =
-      await admin.auth.admin.getUserById(
-        authUserId,
-      );
+    requiresPassword = false;
+  }
 
-    if (getUserError) {
-      console.error("Erro ao carregar usuário existente.");
+  const { data: invitationRows, error: invitationCreateError } =
+    await admin.rpc("prepare_team_invitation", {
+      input_actor_membership_id: context.membership.id,
+      input_actor_auth_user_id: context.user.id,
+      input_invited_email: email,
+      input_invited_auth_user_id: authUserId,
+      input_display_name: name,
+      input_role: role,
+      input_token_digest: digestTeamInvitationToken(invitationToken),
+      input_expires_at: expiresAt,
+      input_requires_password: requiresPassword,
+    });
 
-      return NextResponse.json(
-        {
-          message:
-            "O usuário existe, mas não foi possível carregar seus dados.",
-        },
-        {
-          status: 500,
-        },
-      );
-    }
+  const invitationRow = Array.isArray(invitationRows)
+    ? invitationRows[0]
+    : invitationRows;
 
-    authUserConfirmed = Boolean(
-      existingUserData.user
-        .email_confirmed_at,
+  if (invitationCreateError || !invitationRow?.invitation_id) {
+    console.error("Erro ao criar convite individual.");
+
+    return NextResponse.json(
+      { message: "Não foi possível preparar o convite." },
+      { status: 500 },
     );
+  }
 
-    const {
-      error: accessEmailError,
-    } =
-      await admin.auth.resetPasswordForEmail(
-        email,
-        {
-          redirectTo,
-        },
-      );
+  if (!isNewAuthUser) {
+    const { error: accessEmailError } = await admin.auth.signInWithOtp({
+      email,
+      options: {
+        emailRedirectTo: redirectTo.toString(),
+        shouldCreateUser: false,
+      },
+    });
 
     if (accessEmailError) {
-      console.error("Erro ao enviar novo link de acesso.");
-
-      return NextResponse.json(
-        {
-          message:
-            "O usuário já existe, mas não foi possível enviar um novo link de acesso.",
-        },
-        {
-          status: 400,
-        },
-      );
-    }
-
-    accessEmailWasSent = true;
-  }
-
-  const {
-    data: existingPersonData,
-    error: existingPersonError,
-  } = await admin
-    .from("people")
-    .select(
-      "id, full_name, email, created_at",
-    )
-    .eq(
-      "church_id",
-      context.membership.church_id,
-    )
-    .eq(
-      "email_normalized",
-      email,
-    )
-    .neq("situation", "archived")
-    .order("created_at", {
-      ascending: true,
-    })
-    .limit(1)
-    .maybeSingle();
-
-  if (existingPersonError) {
-    console.error("Erro ao procurar pessoa.");
-
-    return NextResponse.json(
-      {
-        message:
-          "Não foi possível vincular o convite ao cadastro da pessoa.",
-      },
-      {
-        status: 500,
-      },
-    );
-  }
-
-  let personId =
-    existingPersonData?.id ?? null;
-
-  if (!personId) {
-    const {
-      data: newPerson,
-      error: newPersonError,
-    } = await admin
-      .from("people")
-      .insert({
-        church_id:
-          context.membership.church_id,
-        full_name: name,
-        email,
-        origin: "team_invite",
-        situation: "active",
-        metadata: {
-          created_from:
-            "team_management",
-        },
-      })
-      .select("id")
-      .single();
-
-    if (
-      newPersonError ||
-      !newPerson
-    ) {
-      console.error("Erro ao criar cadastro da pessoa.");
-
-      return NextResponse.json(
-        {
-          message:
-            "Não foi possível criar o cadastro da pessoa convidada.",
-        },
-        {
-          status: 500,
-        },
-      );
-    }
-
-    personId = newPerson.id;
-  }
-
-  const {
-    data: existingProfile,
-    error: profileLookupError,
-  } = await admin
-    .from("user_profiles")
-    .select(
-      "auth_user_id, display_name",
-    )
-    .eq(
-      "auth_user_id",
-      authUserId,
-    )
-    .maybeSingle();
-
-  if (profileLookupError) {
-    console.error("Erro ao procurar perfil.");
-  } else if (existingProfile) {
-    await admin
-      .from("user_profiles")
-      .update({
-        display_name: name,
-        status: "active",
-        updated_at:
-          new Date().toISOString(),
-      })
-      .eq(
-        "auth_user_id",
-        authUserId,
-      );
-  } else {
-    await admin
-      .from("user_profiles")
-      .insert({
-        auth_user_id: authUserId,
-        display_name: name,
-        status: "active",
-        preferences: {},
+      await admin.rpc("revoke_team_invitation", {
+        input_invitation_id: invitationRow.invitation_id,
+        input_actor_auth_user_id: context.user.id,
       });
-  }
 
-  const {
-    data: existingMembership,
-    error: membershipLookupError,
-  } = await admin
-    .from("church_memberships")
-    .select(
-      "id, role, status, invited_at, accepted_at",
-    )
-    .eq(
-      "church_id",
-      context.membership.church_id,
-    )
-    .eq(
-      "auth_user_id",
-      authUserId,
-    )
-    .maybeSingle();
-
-  if (membershipLookupError) {
-    console.error("Erro ao procurar acesso existente.");
-
-    return NextResponse.json(
-      {
-        message:
-          "Não foi possível verificar o acesso existente.",
-      },
-      {
-        status: 500,
-      },
-    );
-  }
-
-  const now =
-    new Date().toISOString();
-
-  let membershipId: string;
-
-  if (existingMembership) {
-    if (
-      existingMembership.role ===
-      "owner"
-    ) {
-      return NextResponse.json(
-        {
-          message:
-            "Este e-mail pertence ao proprietário da igreja.",
-        },
-        {
-          status: 400,
-        },
-      );
-    }
-
-    const {
-      data: updatedMembership,
-      error: updateError,
-    } = await admin
-      .from("church_memberships")
-      .update({
-        person_id: personId,
-        role,
-        status: "active",
-        suspended_at: null,
-        invited_at:
-          existingMembership
-            .invited_at ?? now,
-        accepted_at:
-          authUserConfirmed
-            ? existingMembership
-                .accepted_at ?? now
-            : null,
-        metadata: {
-          invited_name: name,
-          invited_email: email,
-          invited_by_auth_user_id:
-            context.user.id,
-          invitation_source:
-            "team_management",
-        },
-        updated_at: now,
-      })
-      .eq(
-        "id",
-        existingMembership.id,
-      )
-      .select("id")
-      .single();
-
-    if (
-      updateError ||
-      !updatedMembership
-    ) {
-      console.error("Erro ao atualizar acesso.");
+      console.error("Erro ao enviar link de autenticação do convite.");
 
       return NextResponse.json(
-        {
-          message:
-            "Não foi possível atualizar o acesso existente.",
-        },
-        {
-          status: 500,
-        },
+        { message: "Não foi possível enviar o convite." },
+        { status: 400 },
       );
     }
-
-    membershipId =
-      updatedMembership.id;
-
-    await writeAuditLog(admin, {
-      churchId:
-        context.membership.church_id,
-      actorAuthUserId:
-        context.user.id,
-      targetMembershipId:
-        membershipId,
-      action:
-        "member_access_updated",
-      previousData: {
-        role:
-          existingMembership.role,
-        status:
-          existingMembership.status,
-      },
-      newData: {
-        role,
-        status: "active",
-        email,
-      },
-    });
-  } else {
-    const {
-      data: newMembership,
-      error: membershipInsertError,
-    } = await admin
-      .from("church_memberships")
-      .insert({
-        church_id:
-          context.membership.church_id,
-        auth_user_id: authUserId,
-        person_id: personId,
-        role,
-        status: "active",
-        is_primary: false,
-        invited_at: now,
-        accepted_at:
-          authUserConfirmed
-            ? now
-            : null,
-        metadata: {
-          invited_name: name,
-          invited_email: email,
-          invited_by_auth_user_id:
-            context.user.id,
-          invitation_source:
-            "team_management",
-        },
-      })
-      .select("id")
-      .single();
-
-    if (
-      membershipInsertError ||
-      !newMembership
-    ) {
-      console.error("Erro ao criar acesso.");
-
-      return NextResponse.json(
-        {
-          message:
-            "Não foi possível criar o acesso da equipe.",
-        },
-        {
-          status: 500,
-        },
-      );
-    }
-
-    membershipId =
-      newMembership.id;
-
-    await writeAuditLog(admin, {
-      churchId:
-        context.membership.church_id,
-      actorAuthUserId:
-        context.user.id,
-      targetMembershipId:
-        membershipId,
-      action: invitationWasSent
-        ? "member_invited"
-        : "existing_user_added",
-      newData: {
-        role,
-        status: "active",
-        email,
-      },
-    });
   }
 
   return NextResponse.json(
     {
       success: true,
-      message: invitationWasSent
-        ? `Convite enviado para ${email}.`
-        : accessEmailWasSent
-          ? `Um novo link seguro de acesso foi enviado para ${email}.`
-          : `O usuário ${email} já possuía conta e foi adicionado à equipe.`,
+      message: "Convite individual enviado com segurança.",
     },
     {
       status: 201,

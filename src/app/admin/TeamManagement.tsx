@@ -51,7 +51,7 @@ const allAssignableRoles = [
   "pastor",
   "leader",
   "discipler",
-  "cell_leader",
+  "ministry_leader",
 ] as const;
 
 function getRoleLabel(role: string): string {
@@ -61,7 +61,7 @@ function getRoleLabel(role: string): string {
     pastor: "Pastor",
     leader: "Líder",
     discipler: "Discipulador",
-    cell_leader: "Líder de Life",
+    ministry_leader: "Líder de Life",
   };
 
   return labels[role] ?? role;
@@ -307,9 +307,8 @@ export function TeamManagement({
         </h2>
 
         <p className="mt-3 text-sm leading-6 text-[#122B4A]/60">
-          A pessoa receberá um e-mail para
-          definir sua senha e acessar{" "}
-          {churchName}.
+          A pessoa receberá um link individual para acessar {churchName}.
+          Contas existentes mantêm a senha atual.
         </p>
 
         <form

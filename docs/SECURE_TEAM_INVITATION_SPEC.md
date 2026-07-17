@@ -1,107 +1,113 @@
-# Especificação de convite seguro de equipe
+# Convite seguro de equipe — especificação implementada localmente
 
-## Problema atual
+## Problema corrigido
 
-O link do Supabase autentica o usuário, mas não identifica a associação que
-está sendo aceita. O endpoint e o trigger atuais marcam todas as associações
-ativas com `accepted_at IS NULL` para o mesmo `auth_user_id`. Recuperação de
-senha e convite também compartilham o mesmo transporte e destino.
+O fluxo anterior usava confirmação de e-mail e recuperação de senha como se
+fossem aceite ministerial. Tanto o endpoint quanto um trigger em `auth.users`
+podiam preencher `accepted_at` em todas as associações pendentes do usuário.
+Um único link poderia, portanto, liberar associações de igrejas diferentes.
 
-## Ameaça principal
+## Entidade e vínculo individual
 
-Um usuário com convites pendentes para Igreja A e Igreja B pode usar um único
-link para aceitar ambos. Falhas intermediárias ainda podem deixar senha,
-perfil, pessoa, associação e auditoria em estados diferentes.
+`public.church_team_invitations` representa um convite para exatamente uma
+associação e uma igreja. A FK composta `(membership_id, church_id)` impede
+troca de tenant. O registro contém e-mail normalizado, usuário Auth convidado,
+expiração, consumo, revogação, atores e metadados mínimos.
 
-`church_id`, `membership_id` ou um UUID recebido isoladamente pela URL não são
-credenciais e não devem autorizar o aceite.
+O token bruto possui 256 bits aleatórios, é entregue ao fluxo Auth e permanece
+por poucos minutos em cookie `HttpOnly`, `SameSite=Lax` e `Secure` em produção.
+O banco recebe apenas SHA-256 de 32 bytes. Token bruto não é persistido em
+tabela, auditoria, resposta JSON ou componente cliente.
 
-## Modelo proposto
+Existe no máximo um convite aberto por associação. Novo convite revoga o
+anterior; expirado, revogado, consumido, alterado ou atribuído a outra
+identidade é rejeitado com resposta genérica.
 
-Tabela `team_invitations`:
+## Preparação atômica
 
-- `id uuid primary key` (`invitation_id` público opaco);
-- `membership_id uuid not null`;
-- `church_id uuid not null`;
-- `auth_user_id uuid null`;
-- `normalized_email text not null`;
-- `token_digest bytea not null unique`;
-- `expires_at timestamptz not null`;
-- `consumed_at timestamptz null`;
-- `revoked_at timestamptz null`;
-- `created_by_auth_user_id uuid not null`;
-- `created_at` e `updated_at`;
-- metadados mínimos de auditoria, sem token puro.
+`prepare_team_invitation` recebe a associação administrativa já resolvida no
+servidor e valida novamente ator, perfil e papel no banco. A igreja é derivada
+dessa associação, nunca do formulário. Owner e administrator podem convidar;
+somente owner concede administrator.
 
-Constraints ou FKs compostas devem provar que membership e church pertencem ao
-mesmo tenant. O convite deve apontar para exatamente uma associação.
+Na mesma transação PostgreSQL, a função:
 
-## Fluxo novo
+1. serializa convites equivalentes com lock transacional;
+2. localiza ou cria a pessoa na igreja correta;
+3. localiza ou cria a associação pendente;
+4. revoga convite aberto anterior;
+5. cria o convite individual;
+6. registra auditoria.
 
-1. Owner/administrador autenticado solicita convite.
-2. O servidor deriva `church_id` da associação administrativa validada.
-3. Em transação, cria ou atualiza a associação em estado `invited`, cria o
-   convite com token aleatório forte e persiste apenas HMAC/hash.
-4. O token bruto é entregue uma única vez ao provedor de e-mail; logs e banco
-   nunca o armazenam.
-5. O callback estabelece a sessão Auth, mas não aceita a associação.
-6. O endpoint de aceite recebe o token fora de logs, calcula o digest e bloqueia
-   a linha do convite.
-7. Valida expiração, revogação, consumo, identidade/e-mail e correspondência
-   exata entre invitation, membership, church e usuário autenticado.
-8. Na mesma transação, consome o convite, aceita somente a associação alvo,
-   atualiza perfil/pessoa permitidos e registra auditoria.
-9. Replays retornam resposta genérica e não alteram estado.
+Falha de auditoria ou de qualquer escrita reverte pessoa, associação e
+convite. Criação do usuário e envio de e-mail pertencem ao Supabase Auth e não
+podem participar dessa transação PostgreSQL; esse limite é tratado no cutover.
 
-## Regras de negócio
+## Aceite atômico
 
-- Uso único, expiração absoluta e revogação explícita.
-- Novo convite revoga o anterior para a mesma associação.
-- Convites de igrejas diferentes são independentes.
-- Usuário suspenso não é reativado automaticamente.
-- Mudança de e-mail invalida o convite ou exige nova verificação.
-- A associação não concede acesso antes de `accepted_at` e status adequado.
-- Erros não revelam existência de usuário, igreja ou convite.
-- Rate limiting por origem, destinatário normalizado e igreja.
+`accept_team_invitation` bloqueia convite e associação com `FOR UPDATE`,
+confere digest, validade, revogação, consumo, e-mail, usuário Auth, igreja,
+associação, perfil e status. Em uma transação, atualiza perfil e pessoa
+vinculada quando permitido, aceita somente a associação alvo, consome somente
+o convite alvo e grava uma auditoria.
 
-## Funções e transação
+Nenhum `UPDATE` global por `auth_user_id AND accepted_at IS NULL` permanece no
+fluxo seguro. O trigger legado de confirmação é removido pela migração.
 
-Funções server-side propostas:
+## Usuário novo e existente
 
-- `create_team_invitation(...)`: deriva igreja/ator e cria convite.
-- `consume_team_invitation(token_digest, auth_user_id, display_name)`: valida e
-  finaliza atomicamente.
-- `revoke_team_invitation(invitation_id)`: restrita a owner/administrador da
-  mesma igreja.
-
-As funções devem usar `SECURITY DEFINER`, owner controlado, `search_path=''`,
-nomes qualificados, locks de linha e grants mínimos. Nenhuma atualização deve
-ser confirmada se perfil, associação ou auditoria obrigatória falhar.
+- Usuário novo: o Supabase Auth envia o convite nativo; após autenticação, o
+  usuário define senha e consome somente o convite individual.
+- Usuário existente: recebe magic link de autenticação separado, mantém a
+  senha atual e consome somente o convite individual.
+- Confirmação de e-mail estabelece identidade Auth, mas não concede papel
+  ministerial.
 
 ## Recuperação de senha
 
-Recuperação usa rota, callback, finalidade e auditoria próprios. Um token de
-recovery nunca chama o consumo de convite. Um convite para usuário existente
-não deve ser implementado como redefinição de senha.
+Recuperação usa `/recuperar-senha`, `/auth/recovery`,
+`/redefinir-senha` e endpoints próprios. A resposta de solicitação é genérica
+para evitar enumeração. O fluxo altera somente a senha: não lê nem escreve
+associação, `accepted_at`, convite ou auditoria de convite.
 
-## Critérios de aceite
+## RLS, owners e grants
 
-- Um link aceita exatamente uma associação.
-- Link da Igreja A não altera Igreja B.
-- Expirado, revogado e consumido são bloqueados.
-- Replay e concorrência resultam em um único consumo/audit log.
-- Token puro não aparece em banco, URL persistida, logs ou analytics.
-- Associação não aceita ou suspensa não acessa rotas privadas.
-- Falha em qualquer etapa reverte toda a transação.
-- RLS, RPC e aplicação são testados separadamente com duas igrejas.
+A tabela usa RLS e `FORCE ROW LEVEL SECURITY`, sem policies de acesso direto.
+`anon` e `authenticated` não possuem grants de tabela ou execução das funções.
+As funções são `SECURITY DEFINER`, owner `postgres`, `search_path=''`, nomes
+qualificados e execução exclusiva de `service_role`. A aplicação só as chama
+em rotas server-side após autenticação e validação de contexto.
 
-## Rollback
+## Testes comprovados localmente
 
-- Desativar apenas a emissão do novo convite por flag server-side aprovada.
-- Preservar registros para auditoria; não reabrir tokens consumidos.
-- Restaurar o endpoint anterior somente como contingência temporária e sem
-  reativar o trigger de aceite global.
-- Migrações devem permitir remover novas funções/policies sem alterar
-  associações já aceitas.
+- duas igrejas e duas associações do mesmo usuário;
+- aceite de apenas uma associação e permanência da outra pendente;
+- expiração, revogação, replay, token alterado, identidade/e-mail divergentes;
+- associação suspensa, inexistente e igreja divergente;
+- falhas forçadas em auditoria e perfil com rollback total;
+- confirmação de e-mail sem aceite automático;
+- preparação transacional de pessoa, associação e convite;
+- duas sessões PostgreSQL concorrentes com um sucesso, uma rejeição, um
+  consumo e uma auditoria;
+- catálogos, owners, `SECURITY DEFINER`, `search_path`, RLS e grants;
+- contratos da aplicação, cookie, mensagens genéricas e ausência de segredo em
+  componentes cliente.
 
-Esta especificação não implementa o novo fluxo e não autoriza SQL remoto.
+Os testes não enviam e-mail real. A preservação de senha do usuário existente
+é comprovada pelo contrato da aplicação; o fixture Auth sanitizado não possui
+coluna de senha e, portanto, não simula o armazenamento interno de credenciais.
+
+## Riscos e controles restantes
+
+- Auth e PostgreSQL não compartilham transação: falha depois da criação do
+  usuário pode deixar uma identidade Auth sem associação aceita; o acesso
+  permanece fail-closed.
+- Alteração de senha do usuário novo ocorre antes do consumo PostgreSQL; se o
+  aceite falhar, a senha pode ter sido definida, mas nenhuma associação é
+  liberada.
+- Limites de e-mail/OTP do Supabase Auth protegem o transporte; rate limiting
+  adicional por igreja/origem deve ser avaliado antes da exposição em escala.
+- A implantação depende de validar URLs permitidas e templates Auth no ambiente
+  controlado, sem expor tokens em analytics ou logs de borda.
+
+Esta implementação local não autoriza SQL remoto, deploy nem ativação.

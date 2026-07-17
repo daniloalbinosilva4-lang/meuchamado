@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Eye,
@@ -119,6 +120,15 @@ export function LoginForm({ redirectTo }: LoginFormProps) {
             )}
           </button>
         </div>
+      </div>
+
+      <div className="text-right">
+        <Link
+          href="/recuperar-senha"
+          className="text-sm font-bold text-[#9B7C39] transition hover:text-[#7E642D]"
+        >
+          Esqueci minha senha
+        </Link>
       </div>
 
       {errorMessage && (

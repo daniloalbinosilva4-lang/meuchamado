@@ -14,8 +14,8 @@ import {
 import { Button } from "@/components/ui/Button";
 
 type AcceptInviteFormProps = {
-  email: string;
   defaultDisplayName: string;
+  requiresPassword: boolean;
 };
 
 type AcceptInviteResponse = {
@@ -24,8 +24,8 @@ type AcceptInviteResponse = {
 };
 
 export function AcceptInviteForm({
-  email,
   defaultDisplayName,
+  requiresPassword,
 }: AcceptInviteFormProps) {
   const router = useRouter();
 
@@ -61,14 +61,14 @@ export function AcceptInviteForm({
       return;
     }
 
-    if (password.length < 8) {
+    if (requiresPassword && password.length < 8) {
       setErrorMessage(
         "A senha deve ter pelo menos 8 caracteres.",
       );
       return;
     }
 
-    if (password !== passwordConfirmation) {
+    if (requiresPassword && password !== passwordConfirmation) {
       setErrorMessage(
         "As senhas informadas são diferentes.",
       );
@@ -89,7 +89,9 @@ export function AcceptInviteForm({
           body: JSON.stringify({
             displayName:
               displayName.trim(),
-            password,
+            password: requiresPassword
+              ? password
+              : undefined,
           }),
         },
       );
@@ -146,18 +148,6 @@ export function AcceptInviteForm({
       className="mt-7 space-y-5"
     >
       <div>
-        <label className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/50">
-          E-mail
-        </label>
-
-        <input
-          value={email}
-          disabled
-          className="mt-2 min-h-12 w-full rounded-xl border border-[#122B4A]/10 bg-[#F6F2E9] px-4 text-sm font-semibold text-[#122B4A]/55"
-        />
-      </div>
-
-      <div>
         <label
           htmlFor="inviteDisplayName"
           className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/50"
@@ -180,53 +170,51 @@ export function AcceptInviteForm({
         />
       </div>
 
-      <div>
-        <label
-          htmlFor="invitePassword"
-          className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/50"
-        >
-          <LockKeyhole className="h-4 w-4 text-[#9B7C39]" />
-          Nova senha
-        </label>
+      {requiresPassword && (
+        <>
+          <div>
+            <label
+              htmlFor="invitePassword"
+              className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/50"
+            >
+              <LockKeyhole className="h-4 w-4 text-[#9B7C39]" />
+              Criar senha
+            </label>
 
-        <input
-          id="invitePassword"
-          type="password"
-          value={password}
-          onChange={(event) =>
-            setPassword(
-              event.target.value,
-            )
-          }
-          minLength={8}
-          required
-          className="mt-2 min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white px-4 text-sm font-semibold text-[#0B1D36] outline-none transition focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20"
-          placeholder="Mínimo de 8 caracteres"
-        />
-      </div>
+            <input
+              id="invitePassword"
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              minLength={8}
+              required
+              autoComplete="new-password"
+              className="mt-2 min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white px-4 text-sm font-semibold text-[#0B1D36] outline-none transition focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20"
+              placeholder="Mínimo de 8 caracteres"
+            />
+          </div>
 
-      <div>
-        <label
-          htmlFor="invitePasswordConfirmation"
-          className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/50"
-        >
-          Confirmar senha
-        </label>
+          <div>
+            <label
+              htmlFor="invitePasswordConfirmation"
+              className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/50"
+            >
+              Confirmar senha
+            </label>
 
-        <input
-          id="invitePasswordConfirmation"
-          type="password"
-          value={passwordConfirmation}
-          onChange={(event) =>
-            setPasswordConfirmation(
-              event.target.value,
-            )
-          }
-          minLength={8}
-          required
-          className="mt-2 min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white px-4 text-sm font-semibold text-[#0B1D36] outline-none transition focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20"
-        />
-      </div>
+            <input
+              id="invitePasswordConfirmation"
+              type="password"
+              value={passwordConfirmation}
+              onChange={(event) => setPasswordConfirmation(event.target.value)}
+              minLength={8}
+              required
+              autoComplete="new-password"
+              className="mt-2 min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white px-4 text-sm font-semibold text-[#0B1D36] outline-none transition focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20"
+            />
+          </div>
+        </>
+      )}
 
       {errorMessage && (
         <div

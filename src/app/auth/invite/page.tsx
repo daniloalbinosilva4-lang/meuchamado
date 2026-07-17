@@ -74,6 +74,11 @@ export default function InviteSessionPage() {
         const queryParameters =
           currentUrl.searchParams;
 
+        const invitationToken =
+          queryParameters.get(
+            "invitation_token",
+          ) ?? "";
+
         const errorDescription =
           hashParameters.get(
             "error_description",
@@ -83,20 +88,19 @@ export default function InviteSessionPage() {
           );
 
         if (errorDescription) {
-          throw new Error(
-            decodeURIComponent(
-              errorDescription.replace(
-                /\+/g,
-                " ",
-              ),
-            ),
-          );
+          throw new Error("invalid auth link");
         }
 
         const nextPath =
           getSafeNextPath(
             queryParameters.get("next"),
           );
+
+        window.history.replaceState(
+          {},
+          document.title,
+          currentUrl.pathname,
+        );
 
         const supabase =
           createBrowserClient(
@@ -142,8 +146,8 @@ export default function InviteSessionPage() {
             tokenHash &&
             [
               "invite",
-              "recovery",
               "email",
+              "magiclink",
             ].includes(
               verificationType ?? "",
             )
@@ -154,8 +158,8 @@ export default function InviteSessionPage() {
                 type:
                   verificationType as
                     | "invite"
-                    | "recovery"
-                    | "email",
+                    | "email"
+                    | "magiclink",
               });
 
             if (error) {
@@ -203,31 +207,35 @@ export default function InviteSessionPage() {
           );
         }
 
-        window.history.replaceState(
-          {},
-          document.title,
-          currentUrl.pathname,
+        const invitationResponse = await fetch(
+          "/api/auth/invitation-session",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              token: invitationToken,
+            }),
+          },
         );
+
+        if (!invitationResponse.ok) {
+          throw new Error("invalid team invitation");
+        }
 
         window.location.replace(
           nextPath,
         );
-      } catch (error: unknown) {
+      } catch {
         if (!isMounted) {
           return;
         }
 
-        console.error(
-          "Erro ao validar convite:",
-          error,
-        );
-
         setState("error");
 
         setMessage(
-          error instanceof Error
-            ? error.message
-            : "Não foi possível validar o convite.",
+          "O convite não está disponível. Solicite um novo link ao administrador.",
         );
       }
     }
