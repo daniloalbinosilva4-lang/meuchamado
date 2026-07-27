@@ -327,3 +327,36 @@ test("secure API paths use session wrappers without logging request payloads", a
   assert.doesNotMatch(combinedRoutes, /console\.(?:log|error)\([^)]*token/s);
   assert.doesNotMatch(combinedRoutes, /console\.(?:log|error)\([^)]*answers/s);
 });
+
+test("cadastro persists through the server route without an unsafe local fallback", async () => {
+  const [cadastroPage, startRoute] = await Promise.all([
+    readFile(
+      new URL(
+        "../src/app/cadastro/page.tsx",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+    readFile(
+      new URL(
+        "../src/app/api/public-test/start/route.ts",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ]);
+
+  assert.match(cadastroPage, /fetch\(\s*"\/api\/public-test\/start"/);
+  assert.doesNotMatch(
+    cadastroPage,
+    /(?:createBrowserClient|createClient|\.from\(\s*["']participants["'])/,
+  );
+  assert.doesNotMatch(cadastroPage, /continue localmente/i);
+  assert.doesNotMatch(cadastroPage, /error instanceof Error/);
+  assert.match(
+    cadastroPage,
+    /Verifique sua conexão e tente novamente\./,
+  );
+  assert.match(startRoute, /process\.env\.PUBLIC_TEST_CHURCH_ID/);
+  assert.match(startRoute, /start_spiritual_gifts_assessment/);
+});

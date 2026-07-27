@@ -23,6 +23,13 @@ type StartTestResponse = {
   identityReviewRequired: boolean;
 };
 
+type StartTestErrorResponse = {
+  message?: string;
+};
+
+const START_TEST_ERROR_MESSAGE =
+  "Não foi possível iniciar o teste. Verifique sua conexão e tente novamente.";
+
 export default function Cadastro() {
   const router = useRouter();
 
@@ -75,6 +82,7 @@ export default function Cadastro() {
     }
 
     setLoading(true);
+    let failureMessage = START_TEST_ERROR_MESSAGE;
 
     try {
       const response = await fetch(
@@ -97,19 +105,33 @@ export default function Cadastro() {
         },
       );
 
-      const result = (await response.json()) as
+      let result:
         | StartTestResponse
-        | { message?: string };
+        | StartTestErrorResponse
+        | null = null;
+
+      try {
+        result = (await response.json()) as
+          | StartTestResponse
+          | StartTestErrorResponse;
+      } catch {
+        // Gateways may return non-JSON errors. Keep the public message generic.
+      }
 
       if (
         !response.ok ||
+        !result ||
         !("participantId" in result)
       ) {
-        throw new Error(
-          "message" in result && result.message
-            ? result.message
-            : "Não foi possível iniciar o teste.",
-        );
+        if (
+          result &&
+          "message" in result &&
+          result.message
+        ) {
+          failureMessage = result.message;
+        }
+
+        throw new Error("START_TEST_FAILED");
       }
 
       localStorage.removeItem(
@@ -161,16 +183,12 @@ export default function Cadastro() {
       );
 
       router.push("/teste");
-    } catch (error: unknown) {
+    } catch {
       console.error(
         "Nao foi possivel iniciar o Teste de Dons.",
       );
 
-      setErrorMsg(
-        error instanceof Error
-          ? error.message
-          : "Erro ao conectar com o servidor. Tente novamente.",
-      );
+      setErrorMsg(failureMessage);
 
       setLoading(false);
     }
