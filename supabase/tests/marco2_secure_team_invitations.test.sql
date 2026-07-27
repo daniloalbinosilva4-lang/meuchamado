@@ -171,6 +171,37 @@ select invitation_test.assert_true(
   'different authenticated identity validated another invitation'
 );
 
+-- The same Auth identity cannot use the invitation after its e-mail changes.
+update auth.users
+set email = 'changed-dual@example.test'
+where id = '11000000-0000-4000-8000-000000000010';
+
+select invitation_test.assert_true(
+  not public.validate_team_invitation(
+    decode(repeat('11', 32), 'hex'),
+    '11000000-0000-4000-8000-000000000010'
+  ),
+  'same authenticated identity validated an invitation for a different e-mail'
+);
+
+do $changed_email$
+begin
+  begin
+    perform public.accept_team_invitation(
+      decode(repeat('11', 32), 'hex'),
+      '11000000-0000-4000-8000-000000000010',
+      'Dual User'
+    );
+    raise exception 'changed e-mail invitation was accepted';
+  exception when sqlstate 'P0001' then null;
+  end;
+end;
+$changed_email$;
+
+update auth.users
+set email = 'dual@example.test'
+where id = '11000000-0000-4000-8000-000000000010';
+
 -- Audit failure must roll back profile, membership and invitation writes.
 select * from public.create_or_replace_team_invitation(
   '41000000-0000-4000-8000-000000000015', 'rollback-audit@example.test',

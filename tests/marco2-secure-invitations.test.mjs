@@ -155,6 +155,19 @@ test("opaque invitation cookie is server-only and hardened", async () => {
   assert.doesNotMatch(callback, /body:\s*JSON\.stringify/);
 });
 
+test("team invitations use the documented 72-hour lifetime", async () => {
+  const [helper, adminRoute] = await Promise.all([
+    source("src/lib/auth/team-invitation-token.ts"),
+    source("src/app/api/admin/team/route.ts"),
+  ]);
+
+  assert.match(helper, /TEAM_INVITATION_EXPIRES_HOURS = 72/);
+  assert.match(
+    adminRoute,
+    /TEAM_INVITATION_EXPIRES_HOURS \* 60 \* 60 \* 1000/,
+  );
+});
+
 test("raw invitation token never reaches a Client Component or a JSON response", async () => {
   const clientFiles = [
     "src/app/aceitar-convite/AcceptInviteForm.tsx",
