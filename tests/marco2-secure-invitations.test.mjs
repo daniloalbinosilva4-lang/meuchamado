@@ -171,7 +171,6 @@ test("team invitations use the documented 72-hour lifetime", async () => {
 test("raw invitation token never reaches a Client Component or a JSON response", async () => {
   const clientFiles = [
     "src/app/aceitar-convite/AcceptInviteForm.tsx",
-    "src/app/auth/recovery/page.tsx",
     "src/app/recuperar-senha/page.tsx",
     "src/app/redefinir-senha/ResetPasswordForm.tsx",
   ];
@@ -205,14 +204,17 @@ test("password recovery is separate and never mutates invitations or memberships
   const [requestRoute, updateRoute, recoveryCallback] = await Promise.all([
     source("src/app/api/auth/recover-password/route.ts"),
     source("src/app/api/auth/update-password/route.ts"),
-    source("src/app/auth/recovery/page.tsx"),
+    source("src/app/auth/recovery/route.ts"),
   ]);
   const combined = `${requestRoute}\n${updateRoute}\n${recoveryCallback}`;
 
   assert.match(requestRoute, /resetPasswordForEmail/);
   assert.match(requestRoute, /Se existir uma conta/);
   assert.match(recoveryCallback, /!== "recovery"/);
-  assert.match(updateRoute, /supabase\.auth\.updateUser\(\{ password \}\)/);
+  assert.match(
+    updateRoute,
+    /supabase\.auth\.updateUser\(\{\s*password,\s*\}\)/,
+  );
   assert.doesNotMatch(combined, /church_memberships/);
   assert.doesNotMatch(combined, /accepted_at/);
   assert.doesNotMatch(combined, /team_invitation_accepted/);
@@ -231,7 +233,6 @@ test("pending membership remains blocked by the shared server and proxy gates", 
 
 test("service role secret and raw tokens cannot enter client components", async () => {
   const clientFiles = [
-    "src/app/auth/recovery/page.tsx",
     "src/app/aceitar-convite/AcceptInviteForm.tsx",
     "src/app/recuperar-senha/page.tsx",
     "src/app/redefinir-senha/ResetPasswordForm.tsx",

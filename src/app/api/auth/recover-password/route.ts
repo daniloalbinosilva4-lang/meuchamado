@@ -11,7 +11,7 @@ function isSameOrigin(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
   const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
 
-  if (!origin) return true;
+  if (!origin) return false;
   if (!host) return false;
 
   try {
@@ -28,7 +28,14 @@ function genericResponse() {
       message:
         "Se existir uma conta para este e-mail, enviaremos as instruções de recuperação.",
     },
-    { status: 200, headers: { "Cache-Control": "no-store" } },
+    {
+      status: 200,
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+        "Referrer-Policy": "no-referrer",
+        "X-Robots-Tag": "noindex, nofollow",
+      },
+    },
   );
 }
 

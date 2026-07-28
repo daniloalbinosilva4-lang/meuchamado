@@ -8,6 +8,11 @@ const protectedRoutePrefixes = [
   "/pessoas",
 ];
 
+const passwordRecoveryRoutes = new Set([
+  "/recuperar-senha",
+  "/redefinir-senha",
+]);
+
 function isProtectedRoute(pathname: string): boolean {
   return protectedRoutePrefixes.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`),
@@ -68,6 +73,21 @@ export async function proxy(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const pathname = request.nextUrl.pathname;
+
+  if (passwordRecoveryRoutes.has(pathname)) {
+    supabaseResponse.headers.set(
+      "Cache-Control",
+      "no-store, max-age=0",
+    );
+    supabaseResponse.headers.set(
+      "Referrer-Policy",
+      "no-referrer",
+    );
+    supabaseResponse.headers.set(
+      "X-Robots-Tag",
+      "noindex, nofollow",
+    );
+  }
 
   if (!user) {
     if (isProtectedRoute(pathname) || pathname === "/acesso-negado") {
@@ -174,6 +194,8 @@ export const config = {
   matcher: [
     "/entrar",
     "/acesso-negado",
+    "/recuperar-senha",
+    "/redefinir-senha",
     "/admin/:path*",
     "/central-pastoral/:path*",
     "/pessoas/:path*",
