@@ -133,7 +133,7 @@ sem revelar valores:
 - `SUPABASE_SECRET_KEY` ou, em instalação legada,
   `SUPABASE_SERVICE_ROLE_KEY` — somente no servidor;
 - `PUBLIC_TEST_CHURCH_ID` — somente no servidor;
-- `PUBLIC_RESULT_SESSION_PEPPER` — segredo estável, aleatório e com pelo menos
+- `RESULT_SESSION_PEPPER` — segredo estável, aleatório e com pelo menos
   32 bytes de entropia, somente no servidor;
 - `PUBLIC_RESULT_SESSION_ENABLED=false` no início da implantação.
 

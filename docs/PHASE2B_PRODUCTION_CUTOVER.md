@@ -51,7 +51,7 @@ Variáveis exclusivamente server-side:
 - `SUPABASE_SECRET_KEY` ou, durante a transição,
   `SUPABASE_SERVICE_ROLE_KEY`
 - `PUBLIC_TEST_CHURCH_ID`
-- `PUBLIC_RESULT_SESSION_PEPPER`
+- `RESULT_SESSION_PEPPER`
 - `PUBLIC_RESULT_SESSION_ENABLED`
 
 O pepper deve ter pelo menos 32 bytes de entropia adequada. A chave

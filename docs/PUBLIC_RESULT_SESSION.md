@@ -64,7 +64,7 @@ limitação de taxa e proteção operacional das chaves reduzem esses riscos.
 
 ```dotenv
 PUBLIC_RESULT_SESSION_ENABLED=false
-PUBLIC_RESULT_SESSION_PEPPER=
+RESULT_SESSION_PEPPER=
 ```
 
 O pepper deve ser um segredo aleatório e estável com pelo menos 32 bytes,

@@ -36,7 +36,7 @@ export type PublicResultSessionExpiration = {
 
 function getPublicResultSessionPepper(): string {
   const pepper =
-    process.env.PUBLIC_RESULT_SESSION_PEPPER;
+    process.env.RESULT_SESSION_PEPPER;
 
   if (
     !pepper ||
