@@ -5,13 +5,13 @@
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#0f172a",
+  "theme_color": "#0B1D36",
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/icons/icon-512x512.jpg",
-      "sizes": "512x512",
-      "type": "image/jpeg",
+      "src": "/icons/manifest-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
       "purpose": "any maskable"
     }
   ]

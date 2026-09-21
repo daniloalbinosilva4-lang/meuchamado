@@ -1,0 +1,27 @@
+<svg width="512" height="512" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="64" height="64" fill="#0B1D36" />
+  
+  <!-- Horizonte/Montanha Suave (Pico invertido / Vale no centro em y=38) -->
+  <path 
+    d="M 0 42 Q 32 34 64 42 L 64 64 L 0 64 Z" 
+    fill="#122B4A" 
+  />
+
+  <!-- Arco Dourado (Fino, elegante, separado do caminho) -->
+  <path
+    d="M 16 31 A 18 18 0 0 1 48 31"
+    stroke="#D4AF37"
+    stroke-width="2"
+    stroke-linecap="round"
+    fill="none"
+  />
+
+  <!-- Ponto de Luz no Horizonte (Discreto) -->
+  <circle cx="32" cy="37" r="1.5" fill="#D4AF37" />
+
+  <!-- Caminho Dourado Sinuoso (Afunila graciosamente, sem triângulo massivo) -->
+  <path
+    d="M 32 38 C 38 46 32 54 36 64 L 28 64 C 26 54 34 46 32 38 Z"
+    fill="#D4AF37"
+  />
+</svg>

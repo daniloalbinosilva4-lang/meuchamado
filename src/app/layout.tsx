@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const viewport: Viewport = {
-  themeColor: "#F6F2E9",
+  themeColor: "#0B1D36",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -45,11 +45,6 @@ export const metadata: Metadata = {
     "formação de líderes",
     "pastoreio",
   ],
-
-  icons: {
-    icon: "/icons/icon-512x512.jpg",
-    apple: "/icons/icon-512x512.jpg",
-  },
 
   openGraph: {
     title: "Meu Chamado",

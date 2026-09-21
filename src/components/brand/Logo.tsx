@@ -19,38 +19,45 @@ export function Logo({
     <Link
       href={href}
       aria-label="Meu Chamado — Página inicial"
-      className={`inline-flex items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C4A35A] focus-visible:ring-offset-4 ${className}`}
+      className={`inline-flex items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] focus-visible:ring-offset-4 ${className}`}
     >
       <svg
         viewBox="0 0 64 64"
         aria-hidden="true"
         className="h-11 w-11 shrink-0"
       >
-        <rect width="64" height="64" rx="16" fill="#122B4A" />
+        {/* Fundo Azul Escuro */}
+        <rect width="64" height="64" rx="16" fill="#0B1D36" />
 
+        {/* Horizonte/Montanha Suave (Pico invertido / Vale no centro em y=38) */}
+        <path 
+          d="M 0 42 Q 32 34 64 42 L 64 64 L 0 64 Z" 
+          fill="#122B4A" 
+        />
+
+        {/* Arco Dourado (Fino, elegante, separado do caminho) */}
         <path
-          d="M9 51C16 45 18 36 25 33C32 30 34 23 38 15"
+          d="M 16 31 A 18 18 0 0 1 48 31"
           fill="none"
-          stroke="#F6F2E9"
-          strokeWidth="5"
+          stroke="#D4AF37"
+          strokeWidth="2"
           strokeLinecap="round"
         />
 
-        <path
-          d="M22 51C27 43 31 37 38 34C44 31 48 24 52 14"
-          fill="none"
-          stroke="#C4A35A"
-          strokeWidth="5"
-          strokeLinecap="round"
-        />
+        {/* Ponto de Luz no Horizonte (Discreto) */}
+        <circle cx="32" cy="37" r="1.5" fill="#D4AF37" />
 
-        <circle cx="47" cy="13" r="3.5" fill="#C4A35A" />
+        {/* Caminho Dourado Sinuoso (Afunila graciosamente, sem triângulo massivo) */}
+        <path
+          d="M 32 38 C 38 46 32 54 36 64 L 28 64 C 26 54 34 46 32 38 Z"
+          fill="#D4AF37"
+        />
       </svg>
 
       <span className="min-w-0">
         <span
           className={`block text-lg font-black tracking-tight ${
-            isDark ? "text-white" : "text-[#122B4A]"
+            isDark ? "text-white" : "text-[#0B1D36]"
           }`}
         >
           Meu Chamado
@@ -58,11 +65,11 @@ export function Logo({
 
         {showTagline && (
           <span
-            className={`mt-0.5 block text-xs font-medium ${
-              isDark ? "text-white/65" : "text-[#122B4A]/60"
+            className={`mt-0.5 block text-xs font-bold tracking-wide ${
+              isDark ? "text-white/65" : "text-[#0B1D36]/60"
             }`}
           >
-            Desenvolvendo pessoas para cumprir o seu chamado.
+            DO ENCONTRO À MULTIPLICAÇÃO
           </span>
         )}
       </span>
