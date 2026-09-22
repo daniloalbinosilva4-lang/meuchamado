@@ -18,15 +18,14 @@ type UpdatePasswordBody = {
 
 function isSameOrigin(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
-  const host =
-    request.headers.get("x-forwarded-host") ??
-    request.headers.get("host");
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
 
-  if (!origin) return false;
-  if (!host) return false;
+  if (!origin || !host) return false;
 
   try {
-    return new URL(origin).host === host;
+    const originHost = new URL(origin).host;
+    const targetHost = host.split(":")[0];
+    return originHost === targetHost || originHost === host;
   } catch {
     return false;
   }
@@ -41,12 +40,9 @@ function response(
     {
       status,
       headers: {
-        "Cache-Control":
-          "no-store, max-age=0",
-        "Referrer-Policy":
-          "no-referrer",
-        "X-Robots-Tag":
-          "noindex, nofollow",
+        "Cache-Control": "no-store, max-age=0",
+        "Referrer-Policy": "no-referrer",
+        "X-Robots-Tag": "noindex, nofollow",
       },
     },
   );
@@ -67,9 +63,9 @@ function clearRecoveryCookie(
   return targetResponse;
 }
 
-function genericFailure(status: number) {
+function genericFailure(status: number, message?: string) {
   return response(
-    "Não foi possível redefinir a senha.",
+    message || "Não foi possível redefinir a senha.",
     status,
   );
 }
@@ -84,46 +80,31 @@ export async function POST(
   let body: UpdatePasswordBody;
 
   try {
-    body =
-      (await request.json()) as UpdatePasswordBody;
+    body = (await request.json()) as UpdatePasswordBody;
   } catch {
     return genericFailure(400);
   }
 
-  const supabase =
-    await createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const {
     data: { user },
     error: userError,
   } = await supabase.auth.getUser();
 
   if (userError || !user) {
-    return clearRecoveryCookie(
-      genericFailure(401),
-    );
+    return clearRecoveryCookie(genericFailure(401));
   }
 
   const cookieStore = await cookies();
   const recoveryMarker =
-    cookieStore.get(
-      PASSWORD_RECOVERY_COOKIE,
-    )?.value ?? "";
+    cookieStore.get(PASSWORD_RECOVERY_COOKIE)?.value ?? "";
 
-  if (
-    !isPasswordRecoveryAuthorized(
-      user,
-      recoveryMarker,
-    )
-  ) {
-    return clearRecoveryCookie(
-      genericFailure(401),
-    );
+  if (!isPasswordRecoveryAuthorized(user, recoveryMarker)) {
+    return clearRecoveryCookie(genericFailure(401));
   }
 
   const password =
-    typeof body.password === "string"
-      ? body.password
-      : "";
+    typeof body.password === "string" ? body.password : "";
 
   if (password.length < 8) {
     return response(
@@ -132,13 +113,13 @@ export async function POST(
     );
   }
 
-  const { error } =
-    await supabase.auth.updateUser({
-      password,
-    });
+  const { error } = await supabase.auth.updateUser({
+    password,
+  });
 
   if (error) {
-    return genericFailure(400);
+    // Retornar a mensagem sanitizada do Supabase para que o usuário saiba se digitou a mesma senha antiga ou outro erro de validação
+    return genericFailure(400, error.message);
   }
 
   await supabase.auth.signOut({
