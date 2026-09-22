@@ -24,7 +24,9 @@ function isSameOrigin(request: NextRequest): boolean {
   if (!host) return false;
 
   try {
-    return new URL(origin).host === host;
+    const originHost = new URL(origin).host;
+    const targetHost = host.split(":")[0];
+    return originHost === targetHost || originHost === host;
   } catch {
     return false;
   }
