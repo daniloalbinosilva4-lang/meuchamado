@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -61,9 +61,9 @@ export async function POST(request: NextRequest) {
   }
 
   const redirectUrl = new URL("/auth/recovery", request.nextUrl.origin);
-  const admin = createAdminSupabaseClient();
+  const supabase = await createServerSupabaseClient();
 
-  await admin.auth.resetPasswordForEmail(email, {
+  await supabase.auth.resetPasswordForEmail(email, {
     redirectTo: redirectUrl.toString(),
   });
 
