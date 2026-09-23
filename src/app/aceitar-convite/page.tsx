@@ -12,7 +12,6 @@ import {
   TEAM_INVITATION_COOKIE,
 } from "@/lib/auth/team-invitation-token";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { AcceptInviteForm } from "./AcceptInviteForm";
 
 export const dynamic = "force-dynamic";
@@ -31,17 +30,6 @@ function getRoleLabel(role: string): string {
 }
 
 export default async function AcceptInvitePage() {
-  const supabase =
-    await createServerSupabaseClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/auth/invite");
-  }
-
   const cookieStore = await cookies();
   const invitationToken = cookieStore.get(TEAM_INVITATION_COOKIE)?.value ?? "";
   let invitationState: {
@@ -56,16 +44,38 @@ export default async function AcceptInvitePage() {
     redirect("/auth/invite");
   } else {
     const admin = createAdminSupabaseClient();
-    const { data, error } = await admin.rpc("get_team_invitation_state", {
-      input_token_digest: digestTeamInvitationToken(invitationToken),
-      input_auth_user_id: user.id,
-    });
-    const row = Array.isArray(data) ? data[0] : data;
+    const tokenDigest = digestTeamInvitationToken(invitationToken);
+
+    const { data, error } = await admin
+      .from("church_team_invitations")
+      .select(`
+        requires_password,
+        consumed_at,
+        revoked_at,
+        expires_at,
+        churches!inner(name),
+        church_memberships!inner(role)
+      `)
+      .eq("token_digest", tokenDigest)
+      .single();
 
     if (error) {
       invitationStateUnavailable = true;
-    } else if (row) {
-      invitationState = row;
+    } else if (
+      data &&
+      !data.consumed_at &&
+      !data.revoked_at &&
+      new Date(data.expires_at) > new Date()
+    ) {
+      invitationState = {
+        church_name: Array.isArray(data.churches) 
+          ? data.churches[0].name 
+          : (data.churches as unknown as { name: string }).name,
+        invited_role: Array.isArray(data.church_memberships) 
+          ? data.church_memberships[0].role 
+          : (data.church_memberships as unknown as { role: string }).role,
+        requires_password: data.requires_password,
+      };
     } else {
       redirect("/auth/invite");
     }
@@ -113,9 +123,7 @@ export default async function AcceptInvitePage() {
         </p>
 
         <AcceptInviteForm
-          defaultDisplayName={
-            String(user.user_metadata?.display_name ?? "")
-          }
+          defaultDisplayName={""}
           requiresPassword={invitationState.requires_password}
         />
 

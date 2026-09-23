@@ -50,6 +50,9 @@ function genericFailure(
     { status, headers: { "Cache-Control": "no-store" } },
   );
 
+  response.cookies.set("_mc_otp_hash", "", { maxAge: 0 });
+  response.cookies.set("_mc_otp_type", "", { maxAge: 0 });
+
   return clearCookie
     ? clearInvitationCookie(response)
     : response;
@@ -79,20 +82,35 @@ export async function POST(request: NextRequest) {
 
   if (displayName.length < 3) return genericFailure();
 
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) return genericFailure(401, true);
-
   const cookieStore = await cookies();
   const invitationToken = cookieStore.get(TEAM_INVITATION_COOKIE)?.value ?? "";
 
   if (!isValidTeamInvitationToken(invitationToken)) {
     return genericFailure(400, true);
   }
+
+  const supabase = await createServerSupabaseClient();
+  
+  const tokenHash = cookieStore.get("_mc_otp_hash")?.value;
+  const verificationType = cookieStore.get("_mc_otp_type")?.value;
+
+  if (tokenHash && verificationType) {
+    const { error: otpError } = await supabase.auth.verifyOtp({
+      token_hash: tokenHash,
+      type: verificationType as "invite" | "email" | "magiclink",
+    });
+
+    if (otpError) {
+      return genericFailure(401, true);
+    }
+  }
+
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) return genericFailure(401, true);
 
   const admin = createAdminSupabaseClient();
   const tokenDigest = digestTeamInvitationToken(invitationToken);

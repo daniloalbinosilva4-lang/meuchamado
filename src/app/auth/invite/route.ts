@@ -1,12 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
-  digestTeamInvitationToken,
   getTeamInvitationCookieOptions,
   isValidTeamInvitationToken,
   TEAM_INVITATION_COOKIE,
 } from "@/lib/auth/team-invitation-token";
-import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -62,48 +59,14 @@ export async function GET(request: NextRequest) {
     return rejectInvitation(request);
   }
 
-  const supabase = await createServerSupabaseClient();
-  const code = request.nextUrl.searchParams.get("code");
   const tokenHash = request.nextUrl.searchParams.get("token_hash");
   const verificationType = request.nextUrl.searchParams.get("type");
 
-  if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-
-    if (error) {
-      return rejectInvitation(request);
-    }
-  } else if (
-    tokenHash &&
-    verificationType &&
-    acceptedVerificationTypes.has(verificationType)
+  if (
+    !tokenHash ||
+    !verificationType ||
+    !acceptedVerificationTypes.has(verificationType)
   ) {
-    const { error } = await supabase.auth.verifyOtp({
-      token_hash: tokenHash,
-      type: verificationType as "invite" | "email" | "magiclink",
-    });
-
-    if (error) {
-      return rejectInvitation(request);
-    }
-  }
-
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) {
-    return rejectInvitation(request);
-  }
-
-  const admin = createAdminSupabaseClient();
-  const { data, error } = await admin.rpc("validate_team_invitation", {
-    input_token_digest: digestTeamInvitationToken(invitationToken),
-    input_auth_user_id: user.id,
-  });
-
-  if (error || data !== true) {
     return rejectInvitation(request);
   }
 
@@ -114,6 +77,18 @@ export async function GET(request: NextRequest) {
     invitationToken,
     getTeamInvitationCookieOptions(),
   );
+
+  const isProduction = process.env.NODE_ENV === "production";
+  const otpCookieOptions = {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge: 900,
+  };
+
+  response.cookies.set("_mc_otp_hash", tokenHash, otpCookieOptions);
+  response.cookies.set("_mc_otp_type", verificationType, otpCookieOptions);
 
   return response;
 }
