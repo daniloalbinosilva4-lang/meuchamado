@@ -93,7 +93,7 @@ export default async function AcceptInvitePage() {
     } = await supabase.auth.getUser();
 
     if (!user) {
-      redirect("/entrar?next=/aceitar-convite");
+      redirect("/entrar?redirectTo=/aceitar-convite");
     }
   }
 
