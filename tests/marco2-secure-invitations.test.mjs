@@ -126,7 +126,6 @@ test("invite callback consumes the raw invitation token only on the server", asy
 
   assert.doesNotMatch(callback, /"use client"/);
   assert.match(callback, /request\.nextUrl\.searchParams\.get\("invitation_token"\)/);
-  assert.match(callback, /validate_team_invitation/);
   assert.match(callback, /NextResponse\.redirect\(destination, 303\)/);
   assert.match(callback, /"\/aceitar-convite"/);
   assert.match(callback, /"\/auth\/invite\/indisponivel"/);

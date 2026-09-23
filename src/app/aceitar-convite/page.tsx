@@ -12,6 +12,7 @@ import {
   TEAM_INVITATION_COOKIE,
 } from "@/lib/auth/team-invitation-token";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { AcceptInviteForm } from "./AcceptInviteForm";
 
 export const dynamic = "force-dynamic";
@@ -47,34 +48,18 @@ export default async function AcceptInvitePage() {
     const tokenDigest = digestTeamInvitationToken(invitationToken);
 
     const { data, error } = await admin
-      .from("church_team_invitations")
-      .select(`
-        requires_password,
-        consumed_at,
-        revoked_at,
-        expires_at,
-        churches!inner(name),
-        church_memberships!inner(role)
-      `)
-      .eq("token_digest", tokenDigest)
-      .single();
+      .rpc("get_team_invitation_state", {
+        input_token_digest: tokenDigest,
+      });
 
     if (error) {
       invitationStateUnavailable = true;
-    } else if (
-      data &&
-      !data.consumed_at &&
-      !data.revoked_at &&
-      new Date(data.expires_at) > new Date()
-    ) {
+    } else if (data && data.length > 0) {
+      const state = data[0];
       invitationState = {
-        church_name: Array.isArray(data.churches) 
-          ? data.churches[0].name 
-          : (data.churches as unknown as { name: string }).name,
-        invited_role: Array.isArray(data.church_memberships) 
-          ? data.church_memberships[0].role 
-          : (data.church_memberships as unknown as { role: string }).role,
-        requires_password: data.requires_password,
+        church_name: state.church_name,
+        invited_role: state.invited_role,
+        requires_password: state.requires_password,
       };
     } else {
       redirect("/auth/invite");
@@ -99,6 +84,17 @@ export default async function AcceptInvitePage() {
 
   if (!invitationState) {
     redirect("/auth/invite");
+  }
+
+  if (!invitationState.requires_password) {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      redirect("/entrar?next=/aceitar-convite");
+    }
   }
 
   return (

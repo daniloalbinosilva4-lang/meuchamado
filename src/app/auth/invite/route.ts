@@ -63,8 +63,7 @@ export async function GET(request: NextRequest) {
   const verificationType = request.nextUrl.searchParams.get("type");
 
   if (
-    !tokenHash ||
-    !verificationType ||
+    verificationType &&
     !acceptedVerificationTypes.has(verificationType)
   ) {
     return rejectInvitation(request);
@@ -87,8 +86,13 @@ export async function GET(request: NextRequest) {
     maxAge: 900,
   };
 
-  response.cookies.set("_mc_otp_hash", tokenHash, otpCookieOptions);
-  response.cookies.set("_mc_otp_type", verificationType, otpCookieOptions);
+  if (tokenHash && verificationType) {
+    response.cookies.set("_mc_otp_hash", tokenHash, otpCookieOptions);
+    response.cookies.set("_mc_otp_type", verificationType, otpCookieOptions);
+  } else {
+    response.cookies.set("_mc_otp_hash", "", { maxAge: 0 });
+    response.cookies.set("_mc_otp_type", "", { maxAge: 0 });
+  }
 
   return response;
 }

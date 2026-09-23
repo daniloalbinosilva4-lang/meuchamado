@@ -10,6 +10,7 @@ import {
 } from "@/lib/auth/team-invitation-token";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { sendTeamInvitationEmail } from "@/lib/email/teamInvitation";
 
 export const dynamic = "force-dynamic";
 
@@ -411,25 +412,32 @@ export async function POST(
   }
 
   if (!isNewAuthUser) {
-    const { error: accessEmailError } = await admin.auth.signInWithOtp({
-      email,
-      options: {
-        emailRedirectTo: redirectTo.toString(),
-        shouldCreateUser: false,
-      },
-    });
+    const { data: churchData } = await admin
+      .from("churches")
+      .select("name")
+      .eq("id", context.membership.church_id)
+      .single();
 
-    if (accessEmailError) {
+    const churchName = churchData?.name ?? "sua equipe";
+
+    try {
+      await sendTeamInvitationEmail(
+        email,
+        name,
+        churchName,
+        redirectTo.toString(),
+      );
+    } catch (error) {
+      console.error("Erro ao enviar e-mail transacional do convite:", error);
+
       await admin.rpc("revoke_team_invitation", {
         input_invitation_id: invitationRow.invitation_id,
         input_actor_auth_user_id: context.user.id,
       });
 
-      console.error("Erro ao enviar link de autenticação do convite.");
-
       return NextResponse.json(
-        { message: "Não foi possível enviar o convite." },
-        { status: 400 },
+        { message: "Não foi possível enviar o e-mail de convite." },
+        { status: 500 },
       );
     }
   }

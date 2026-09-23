@@ -4,6 +4,7 @@ import {
   type FormEvent,
   useMemo,
   useState,
+  useTransition,
 } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -124,14 +125,9 @@ export function TeamManagement({
     useState<string | null>(null);
 
   const [roleSelections, setRoleSelections] =
-    useState<Record<string, string>>(
-      Object.fromEntries(
-        members.map((member) => [
-          member.membershipId,
-          member.role,
-        ]),
-      ),
-    );
+    useState<Record<string, string>>({});
+
+  const [isPending, startTransition] = useTransition();
 
   const assignableRoles = useMemo(
     () =>
@@ -216,7 +212,9 @@ export function TeamManagement({
       setName("");
       setEmail("");
 
-      router.refresh();
+      startTransition(() => {
+        router.refresh();
+      });
     } catch (error: unknown) {
       setErrorMessage(
         error instanceof Error
@@ -241,7 +239,7 @@ export function TeamManagement({
     const selectedRole =
       roleSelections[
         member.membershipId
-      ];
+      ] ?? member.role;
 
     const confirmation =
       action === "suspend"
@@ -279,7 +277,9 @@ export function TeamManagement({
           "Alteração realizada.",
       );
 
-      router.refresh();
+      startTransition(() => {
+        router.refresh();
+      });
     } catch (error: unknown) {
       setErrorMessage(
         error instanceof Error
