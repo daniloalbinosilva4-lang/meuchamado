@@ -403,7 +403,12 @@ export async function POST(
     : invitationRows;
 
   if (invitationCreateError || !invitationRow?.invitation_id) {
-    console.error("Erro ao criar convite individual.");
+    console.error("Erro ao criar convite individual:", {
+      code: invitationCreateError?.code,
+      message: invitationCreateError?.message,
+      details: invitationCreateError?.details,
+      hint: invitationCreateError?.hint,
+    });
 
     return NextResponse.json(
       { message: "Não foi possível preparar o convite." },
