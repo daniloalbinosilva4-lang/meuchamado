@@ -102,6 +102,19 @@ async function getManagementContext() {
     await resolveCurrentChurchContext(supabase);
 
   if (!contextResult.ok) {
+    if (contextResult.reason === "database_error") {
+      return {
+        error: NextResponse.json(
+          {
+            message: "Erro interno de conexão. Tente novamente em instantes.",
+          },
+          {
+            status: 500,
+          },
+        ),
+      };
+    }
+
     return {
       error: NextResponse.json(
         {

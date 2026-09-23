@@ -22,7 +22,8 @@ export type CurrentChurchContextFailure =
   | "unauthenticated"
   | "profile_inactive"
   | "membership_missing"
-  | "membership_ambiguous";
+  | "membership_ambiguous"
+  | "database_error";
 
 export type CurrentChurchContextResult =
   | {
@@ -63,8 +64,15 @@ export async function resolveCurrentChurchContext(
       .not("accepted_at", "is", null),
   ]);
 
+  if (profileResult.error) {
+    console.error("[resolveCurrentChurchContext] erro ao consultar user_profiles:", {
+      code: profileResult.error.code,
+      message: profileResult.error.message,
+    });
+    return { ok: false, reason: "database_error" };
+  }
+
   if (
-    profileResult.error ||
     !profileResult.data ||
     profileResult.data.status !== "active"
   ) {
@@ -72,7 +80,11 @@ export async function resolveCurrentChurchContext(
   }
 
   if (membershipsResult.error) {
-    return { ok: false, reason: "membership_missing" };
+    console.error("[resolveCurrentChurchContext] erro ao consultar church_memberships:", {
+      code: membershipsResult.error.code,
+      message: membershipsResult.error.message,
+    });
+    return { ok: false, reason: "database_error" };
   }
 
   const selection = selectCurrentMembership(
