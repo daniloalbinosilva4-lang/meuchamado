@@ -118,7 +118,6 @@ export async function POST(request: NextRequest) {
     "get_team_invitation_state",
     {
       input_token_digest: tokenDigest,
-      input_auth_user_id: user.id,
     },
   );
   const state = Array.isArray(invitationState)
