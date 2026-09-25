@@ -2,6 +2,7 @@
 
 import {
   type FormEvent,
+  useEffect,
   useMemo,
   useState,
   useTransition,
@@ -124,10 +125,19 @@ export function TeamManagement({
   const [successMessage, setSuccessMessage] =
     useState<string | null>(null);
 
+  useEffect(() => {
+    if (successMessage) {
+      const timer = setTimeout(() => {
+        setSuccessMessage(null);
+      }, 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [successMessage]);
+
   const [roleSelections, setRoleSelections] =
     useState<Record<string, string>>({});
 
-  const [isPending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
 
   const assignableRoles = useMemo(
     () =>
@@ -195,7 +205,7 @@ export function TeamManagement({
     setIsSubmitting(true);
 
     try {
-      const result = await requestTeamChange(
+      await requestTeamChange(
         "POST",
         {
           name: name.trim(),
@@ -205,8 +215,7 @@ export function TeamManagement({
       );
 
       setSuccessMessage(
-        result.message ??
-          "Convite enviado com sucesso.",
+        `Convite enviado com sucesso para ${email.trim()}.`
       );
 
       setName("");
