@@ -81,12 +81,12 @@ export default function GiftsChart({
    */
   if (!isMounted) {
     return (
-      <div className="min-h-[620px] animate-pulse rounded-2xl bg-slate-100" />
+      <div className="min-h-[200px] animate-pulse rounded-2xl bg-slate-100" />
     );
   }
 
   const chartHeight = Math.max(
-    620,
+    200,
     normalizedData.length * 36,
   );
 
@@ -96,7 +96,7 @@ export default function GiftsChart({
       role="img"
       aria-label="Gráfico com a porcentagem dos dons espirituais"
     >
-      <div className="min-w-[620px]">
+      <div className="min-w-[280px]">
         <ResponsiveContainer
           width="100%"
           height={chartHeight}
