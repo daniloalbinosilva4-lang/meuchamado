@@ -5,7 +5,6 @@ import {
   useEffect,
   useMemo,
   useState,
-  useTransition,
 } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -137,8 +136,6 @@ export function TeamManagement({
   const [roleSelections, setRoleSelections] =
     useState<Record<string, string>>({});
 
-  const [, startTransition] = useTransition();
-
   const assignableRoles = useMemo(
     () =>
       allAssignableRoles.filter(
@@ -221,9 +218,7 @@ export function TeamManagement({
       setName("");
       setEmail("");
 
-      startTransition(() => {
-        router.refresh();
-      });
+      router.refresh();
     } catch (error: unknown) {
       setErrorMessage(
         error instanceof Error
@@ -286,9 +281,7 @@ export function TeamManagement({
           "Alteração realizada.",
       );
 
-      startTransition(() => {
-        router.refresh();
-      });
+      router.refresh();
     } catch (error: unknown) {
       setErrorMessage(
         error instanceof Error
