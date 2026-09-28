@@ -11,6 +11,7 @@ import {
   ClipboardCheck,
   Compass,
   HeartHandshake,
+  LayoutGrid,
   Route,
   UserRoundCheck,
   Users,
@@ -1054,10 +1055,22 @@ export default async function CentralPastoralPage({
             </h1>
           </div>
 
-          <Button href="/pessoas">
-            Ver pessoas
-            <ArrowRight className="h-4 w-4" />
-          </Button>
+          <div className="flex items-center gap-2 sm:gap-3">
+            {["owner", "administrator", "pastor"].includes(
+              context.role,
+            ) && (
+              <Button href="/ministerios" variant="outline" className="px-3 sm:px-4" aria-label="Ministérios">
+                <LayoutGrid className="h-5 w-5 sm:mr-2 sm:h-4 sm:w-4" />
+                <span className="hidden sm:inline">Ministérios</span>
+              </Button>
+            )}
+
+            <Button href="/pessoas" className="px-3 sm:px-4">
+              <span className="hidden sm:inline">Ver pessoas</span>
+              <span className="sm:hidden">Pessoas</span>
+              <ArrowRight className="ml-2 h-4 w-4" />
+            </Button>
+          </div>
         </div>
       </header>
 
