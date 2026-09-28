@@ -604,6 +604,52 @@ export default async function PersonJourneyPage({
       }),
   ]);
 
+  const canAccessMinistries = [
+    "owner",
+    "administrator",
+    "pastor",
+  ].includes(context.role);
+
+  let personMinistries: Array<{
+    id: string;
+    ministry_id: string;
+    role: string;
+    joined_at: string;
+    ministry_name: string;
+  }> = [];
+  let ministriesError = false;
+
+  if (canAccessMinistries) {
+    const { data: memData, error: memError } = await supabase
+      .from("ministry_memberships")
+      .select("id, ministry_id, role, joined_at, ministries(name, is_active)")
+      .eq("person_id", id)
+      .eq("church_id", context.churchId)
+      .eq("status", "active")
+      .order("joined_at", { ascending: false });
+
+    if (memError) {
+      console.error("Erro ao carregar ministérios da pessoa:", memError);
+      ministriesError = true;
+    } else if (memData) {
+      personMinistries = memData
+        .filter((m) => {
+          const min = Array.isArray(m.ministries) ? m.ministries[0] : m.ministries;
+          return min?.is_active === true;
+        })
+        .map((m) => {
+          const min = Array.isArray(m.ministries) ? m.ministries[0] : m.ministries;
+          return {
+            id: m.id,
+            ministry_id: m.ministry_id,
+            role: m.role,
+            joined_at: m.joined_at,
+            ministry_name: min?.name ?? "Ministério Desconhecido",
+          };
+        });
+    }
+  }
+
   const events = eventsResult.data ?? [];
 
   const nextSteps: NextStepRow[] =
@@ -1275,15 +1321,59 @@ export default async function PersonJourneyPage({
                     </h2>
                   </div>
                 </div>
-                <div className="mt-6 rounded-2xl bg-[#F6F2E9] p-5">
-                  <UserRound className="h-6 w-6 text-[#9B7C39]" />
-                  <p className="mt-3 font-black text-[#0B1D36]">
-                    Nenhum ministério vinculado
-                  </p>
-                  <p className="mt-2 text-sm leading-6 text-[#122B4A]/60">
-                    Os ministérios ativos da pessoa aparecerão aqui quando o módulo de serviço for conectado na Fase 2.
-                  </p>
-                </div>
+                {!canAccessMinistries ? (
+                  <div className="mt-6 rounded-2xl bg-[#F6F2E9] p-5">
+                    <p className="font-black text-[#0B1D36]">
+                      Área restrita
+                    </p>
+                    <p className="mt-2 text-sm leading-6 text-[#122B4A]/60">
+                      Seu perfil atual não possui permissão para visualizar vínculos ministeriais.
+                    </p>
+                  </div>
+                ) : ministriesError ? (
+                  <div className="mt-6 rounded-2xl bg-red-50 p-5">
+                    <p className="font-black text-red-900">
+                      Erro ao carregar
+                    </p>
+                    <p className="mt-2 text-sm leading-6 text-red-800/70">
+                      Não foi possível carregar os ministérios desta pessoa no momento.
+                    </p>
+                  </div>
+                ) : personMinistries.length > 0 ? (
+                  <div className="mt-6 flex flex-col gap-3">
+                    {personMinistries.map(m => (
+                      <div key={m.id} className="rounded-2xl border border-[#122B4A]/10 bg-[#FFFCF7] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <h3 className="font-black text-[#0B1D36]">
+                            <Link href={`/ministerios/${m.ministry_id}`} className="hover:underline">
+                              {m.ministry_name}
+                            </Link>
+                          </h3>
+                          <p className="text-xs font-semibold text-[#122B4A]/60">
+                            Desde {m.joined_at ? new Date(m.joined_at).toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }) : 'data não registrada'}
+                          </p>
+                        </div>
+                        <span className={`inline-flex rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-wider ${
+                          m.role === 'leader'
+                            ? 'bg-[#C4A35A]/15 text-[#8B7139]'
+                            : 'bg-[#122B4A]/10 text-[#122B4A]/65'
+                        }`}>
+                          {m.role === 'leader' ? 'Líder' : 'Membro'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-6 rounded-2xl bg-[#F6F2E9] p-5">
+                    <UserRound className="h-6 w-6 text-[#9B7C39]" />
+                    <p className="mt-3 font-black text-[#0B1D36]">
+                      Nenhum ministério ativo no momento.
+                    </p>
+                    <p className="mt-2 text-sm leading-6 text-[#122B4A]/60">
+                      Os ministérios em que esta pessoa estiver servindo aparecerão aqui.
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
           </Card>
