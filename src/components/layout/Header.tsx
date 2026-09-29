@@ -44,7 +44,7 @@ export function Header() {
 
         <div className="flex items-center gap-2">
           <Link
-            href="/admin"
+            href="/painel"
             className="hidden min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-[#122B4A] transition-colors hover:bg-[#122B4A]/5 sm:inline-flex"
           >
             <LayoutDashboard className="h-4 w-4" />
