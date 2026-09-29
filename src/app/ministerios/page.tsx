@@ -62,9 +62,9 @@ export default async function MinistriesPage() {
       <header className="border-b border-[#122B4A]/10 bg-[#FFFCF7]">
         <div className="mx-auto flex min-h-20 max-w-7xl items-center justify-between gap-5 px-4 sm:px-6 lg:px-8">
           <div>
-            <Link href="/central-pastoral" className="flex items-center gap-2 text-sm font-bold text-[#122B4A]/55 transition-colors hover:text-[#122B4A]">
+            <Link href="/painel" className="flex items-center gap-2 text-sm font-bold text-[#122B4A]/55 transition-colors hover:text-[#122B4A]">
               <ArrowLeft className="h-4 w-4" />
-              Central Pastoral
+              Painel
             </Link>
             <h1 className="mt-1 flex items-center gap-3 text-xl font-black text-[#0B1D36]">
               <LayoutGrid className="h-6 w-6 text-[#122B4A]/40" />
