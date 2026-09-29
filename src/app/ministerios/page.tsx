@@ -104,34 +104,40 @@ export default async function MinistriesPage() {
             {ministries.map((ministry) => {
               const activeCount = countsByMinistry[ministry.id] || 0;
               return (
-                <Card key={ministry.id} className={`flex flex-col ${ministry.is_active ? '' : 'opacity-60'}`}>
-                  <div className="p-5 flex-1">
-                    <div className="flex items-start justify-between gap-4">
-                      <h3 className="font-black text-lg text-[#0B1D36] truncate">{ministry.name}</h3>
-                      <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                        ministry.is_active
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-[#122B4A]/10 text-[#122B4A]/60'
-                      }`}>
-                        {ministry.is_active ? 'Ativo' : 'Inativo'}
-                      </span>
+                <Link
+                  key={ministry.id}
+                  href={`/ministerios/${ministry.id}`}
+                  className="group block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#122B4A]/40 rounded-3xl"
+                >
+                  <Card className={`flex h-full flex-col transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md ${ministry.is_active ? '' : 'opacity-60'}`}>
+                    <div className="p-5 flex-1">
+                      <div className="flex items-start justify-between gap-4">
+                        <h3 className="font-black text-lg text-[#0B1D36] truncate group-hover:text-[#C4A35A] transition-colors">{ministry.name}</h3>
+                        <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                          ministry.is_active
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-[#122B4A]/10 text-[#122B4A]/60'
+                        }`}>
+                          {ministry.is_active ? 'Ativo' : 'Inativo'}
+                        </span>
+                      </div>
+                      {ministry.description && (
+                        <p className="mt-2 text-sm text-[#122B4A]/70 line-clamp-2">
+                          {ministry.description}
+                        </p>
+                      )}
                     </div>
-                    {ministry.description && (
-                      <p className="mt-2 text-sm text-[#122B4A]/70 line-clamp-2">
-                        {ministry.description}
-                      </p>
-                    )}
-                  </div>
-                  <div className="border-t border-[#122B4A]/10 bg-[#FFFCF7] p-4 flex items-center justify-between mt-auto">
-                    <div className="flex items-center gap-2 text-sm font-semibold text-[#122B4A]/60">
-                      <Users className="h-4 w-4" />
-                      {activeCount} {activeCount === 1 ? 'participante' : 'participantes'}
+                    <div className="border-t border-[#122B4A]/10 bg-[#FFFCF7] p-4 flex items-center justify-between mt-auto rounded-b-[22px]">
+                      <div className="flex items-center gap-2 text-sm font-semibold text-[#122B4A]/60">
+                        <Users className="h-4 w-4" />
+                        {activeCount} {activeCount === 1 ? 'participante' : 'participantes'}
+                      </div>
+                      <div className="text-xs font-bold text-[#122B4A]/60 uppercase tracking-wider group-hover:text-[#C4A35A] transition-colors">
+                        Ver detalhes &rarr;
+                      </div>
                     </div>
-                    <div className="text-xs font-bold text-[#122B4A]/30 uppercase tracking-wider">
-                      Detalhes em breve
-                    </div>
-                  </div>
-                </Card>
+                  </Card>
+                </Link>
               );
             })}
           </div>
