@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
   ArrowLeft,
-  Ban,
   BookOpen,
   CalendarDays,
   Circle,
@@ -14,7 +13,6 @@ import {
   Mail,
   MapPin,
   Phone,
-  PlayCircle,
   Route,
   Sparkles,
   Star,
@@ -146,28 +144,6 @@ function getSituationLabel(situation: string): string {
   };
 
   return labels[situation] ?? situation;
-}
-
-function getNextStepStatusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    pending: "Pendente",
-    in_progress: "Em andamento",
-    completed: "Concluída",
-    cancelled: "Cancelada",
-  };
-
-  return labels[status] ?? status;
-}
-
-function getPriorityLabel(priority: string): string {
-  const labels: Record<string, string> = {
-    low: "Baixa",
-    medium: "Média",
-    high: "Alta",
-    urgent: "Urgente",
-  };
-
-  return labels[priority] ?? "Média";
 }
 
 function formatDate(value: string | null): string {
@@ -322,25 +298,6 @@ function getStageIcon(stageName: string) {
   }
 }
 
-function getTimelineIcon(type: TimelineItem["type"]) {
-  switch (type) {
-    case "action_started":
-      return PlayCircle;
-
-    case "action_completed":
-      return CircleCheck;
-
-    case "action_cancelled":
-      return Ban;
-
-    case "action_created":
-      return Route;
-
-    default:
-      return Clock3;
-  }
-}
-
 export default async function PersonJourneyPage({
   params,
 }: PersonJourneyPageProps) {
@@ -366,7 +323,7 @@ export default async function PersonJourneyPage({
     await supabase
       .from("people")
       .select(
-        "id, church_id, full_name, email, phone, city, state, situation",
+        "id, church_id, full_name, email, phone, city, state, situation, created_at",
       )
       .eq("id", id)
       .eq("church_id", context.churchId)
@@ -879,18 +836,16 @@ export default async function PersonJourneyPage({
     .filter(Boolean)
     .join(" - ");
 
-  const currentStageLabel =
-    journeyData?.status === "completed"
-      ? "Jornada concluída"
-      : currentMilestone?.display_name ??
-        "Jornada não iniciada";
-
   const currentResponsibleMembershipId =
     leaderOptions.find(
       (leader) =>
         leader.personId ===
         journeyData?.responsible_person_id,
     )?.membershipId ?? null;
+
+  const memberSince = personData.created_at
+    ? `Cadastrado em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(personData.created_at))}`
+    : "Data de cadastro não registrada";
 
   return (
     <main className="min-h-screen bg-[#F6F2E9] text-[#122B4A]">
@@ -921,97 +876,125 @@ export default async function PersonJourneyPage({
 
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         {/* 1. CABEÇALHO DA PESSOA */}
-        <section className="rounded-[24px] border border-[#122B4A]/10 bg-[#FFFCF7] p-6 sm:p-8">
-          <div className="flex flex-col gap-7 xl:flex-row xl:items-center xl:justify-between">
+        <section className="rounded-[24px] border border-[#122B4A]/10 bg-[#FFFCF7] p-5 sm:px-8 sm:py-6">
+          <div className="flex flex-col gap-6 xl:flex-row xl:items-center xl:justify-between">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-              <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-[24px] bg-[#122B4A] text-2xl font-black text-white">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[20px] bg-[#122B4A] text-xl font-black text-white">
                 {getInitials(personData.full_name)}
               </div>
 
               <div>
                 <div className="flex flex-wrap items-center gap-3">
-                  <h2 className="text-3xl font-black tracking-tight text-[#0B1D36] sm:text-4xl">
+                  <h2 className="text-2xl font-black tracking-tight text-[#0B1D36] sm:text-3xl">
                     {personData.full_name}
                   </h2>
-                  <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-700">
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 border border-emerald-200">
                     {getSituationLabel(personData.situation)}
                   </span>
                 </div>
 
-                <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3 text-sm font-semibold text-[#122B4A]/60">
-                  <span className="inline-flex items-center gap-2">
-                    <Mail className="h-4 w-4" />
-                    {personData.email ?? "E-mail não informado"}
-                  </span>
-                  <span className="inline-flex items-center gap-2">
-                    <Phone className="h-4 w-4" />
+                <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold text-[#122B4A]/60">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Phone className="h-3.5 w-3.5" />
                     {personData.phone ?? "Telefone não informado"}
                   </span>
-                  <span className="inline-flex items-center gap-2">
-                    <MapPin className="h-4 w-4" />
-                    {cityState || "Localidade não informada"}
+                  <span className="inline-flex items-center gap-1.5">
+                    <Mail className="h-3.5 w-3.5" />
+                    {personData.email ?? "E-mail não informado"}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 sm:border-l sm:border-[#122B4A]/20 sm:pl-5">
+                    {memberSince}
+                  </span>
+                </div>
+
+                <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-2 text-xs font-semibold text-[#122B4A]/60">
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="h-3.5 w-3.5" />
+                    {churchData?.name ?? "Igreja não identificada"} — {cityState || "Localidade não informada"}
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className="flex flex-col gap-2 xl:min-w-[300px]">
-              <div className="rounded-2xl bg-[#F6F2E9] p-5">
-                <p className="text-xs font-extrabold uppercase tracking-[0.13em] text-[#122B4A]/45">
-                  Responsável pelo Acompanhamento
-                </p>
-                <p className="mt-2 font-black text-[#0B1D36]">
-                  {responsibleLeader}
-                </p>
-              </div>
+            <div className="flex flex-col gap-3 xl:min-w-[280px]">
+              {journeyData ? (
+                <details className="group [&_summary::-webkit-details-marker]:hidden">
+                  <summary className="list-none cursor-pointer outline-none">
+                    {/* VISÃO COMPACTA (PADRÃO) */}
+                    <div className="rounded-xl bg-[#F6F2E9] p-4 border border-[#122B4A]/5 hover:border-[#122B4A]/15 transition group-open:hidden">
+                      <div className="flex items-center justify-between">
+                        <p className="text-[9px] font-black uppercase tracking-[0.15em] text-[#122B4A]/45">
+                          Líder Responsável
+                        </p>
+                        {canManageJourney && (
+                          <span className="text-[9px] font-bold text-[#C4A35A] uppercase tracking-wider hover:underline">
+                            Alterar
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-2 flex items-center gap-3">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#122B4A]/10 text-[10px] font-black text-[#122B4A]">
+                          {getInitials(responsibleLeader)}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-black text-sm text-[#0B1D36] truncate">
+                            {responsibleLeader}
+                          </p>
+                          <p className="text-[9px] uppercase font-bold text-[#122B4A]/40 truncate mt-0.5">
+                            Liderança de acompanhamento
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* BOTÃO DE FECHAR (MODO EDIÇÃO) */}
+                    <div className="hidden group-open:flex justify-end mb-2">
+                      <span className="text-[9px] font-bold text-[#122B4A]/40 uppercase tracking-wider hover:underline">
+                        Cancelar alteração
+                      </span>
+                    </div>
+                  </summary>
+
+                  <div className="animate-in fade-in slide-in-from-top-2 duration-200">
+                    <ResponsibleLeaderManager
+                      personJourneyId={journeyData.id}
+                      currentResponsiblePersonId={journeyData.responsible_person_id}
+                      currentResponsibleMembershipId={currentResponsibleMembershipId}
+                      currentResponsibleName={responsibleLeader}
+                      leaders={leaderOptions}
+                      canManage={
+                        canManageJourney &&
+                        ["not_started", "active", "paused"].includes(journeyData.status)
+                      }
+                    />
+                  </div>
+                </details>
+              ) : (
+                <div className="rounded-xl bg-[#F6F2E9] p-4 border border-[#122B4A]/5">
+                  <p className="text-[9px] font-black uppercase tracking-[0.15em] text-[#122B4A]/45">
+                    Líder Responsável
+                  </p>
+                  <div className="mt-2 flex items-center gap-3">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#122B4A]/10 text-[10px] font-black text-[#122B4A]">
+                      {getInitials(responsibleLeader)}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-black text-sm text-[#0B1D36] truncate">
+                        {responsibleLeader}
+                      </p>
+                      <p className="text-[9px] uppercase font-bold text-[#122B4A]/40 truncate mt-0.5">
+                        Liderança de acompanhamento
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
-          <p className="mt-5 text-xs font-semibold text-[#122B4A]/40">
-            {churchData?.name ?? "Igreja não identificada"}
-          </p>
         </section>
 
-        {/* 2. VISÃO RÁPIDA */}
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card className="flex flex-col justify-center p-5">
-            <p className="text-xs font-extrabold uppercase tracking-[0.13em] text-[#122B4A]/45">
-              Progresso
-            </p>
-            <p className="mt-1 text-2xl font-black text-[#0B1D36]">
-              {progress}%
-            </p>
-          </Card>
-
-          <Card className="flex flex-col justify-center p-5">
-            <p className="text-xs font-extrabold uppercase tracking-[0.13em] text-[#122B4A]/45">
-              Etapa Atual
-            </p>
-            <p className="mt-1 text-lg font-black text-[#0B1D36] truncate" title={currentStageLabel}>
-              {currentStageLabel}
-            </p>
-          </Card>
-
-          <Card className="flex flex-col justify-center p-5">
-            <p className="text-xs font-extrabold uppercase tracking-[0.13em] text-[#122B4A]/45">
-              Próxima Ação
-            </p>
-            <p className="mt-1 text-lg font-black text-[#0B1D36] truncate" title={openNextStep ? openNextStep.title : "Nenhuma ação aberta"}>
-              {openNextStep ? openNextStep.title : "Nenhuma ação aberta"}
-            </p>
-          </Card>
-
-          <Card className="flex flex-col justify-center p-5">
-            <p className="text-xs font-extrabold uppercase tracking-[0.13em] text-[#122B4A]/45">
-              Teste de Dons
-            </p>
-            <p className="mt-1 text-lg font-black text-[#0B1D36]">
-              {gifts.length > 0 ? "Realizado" : "Pendente"}
-            </p>
-          </Card>
-        </section>
-
-        {/* 3. JORNADA e 4. PRÓXIMO PASSO */}
-        <section className="grid gap-6 xl:grid-cols-[1fr_360px]">
+        {/* 2. JORNADA e 3. PRÓXIMO PASSO */}
+        <section className="grid items-start gap-6 xl:grid-cols-[1fr_360px]">
           <Card>
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div>
@@ -1035,49 +1018,70 @@ export default async function PersonJourneyPage({
             </div>
 
             {stages.length > 0 ? (
-              <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {stages.map((stage) => {
-                  const Icon = getStageIcon(stage.name);
-                  const stageStyles =
-                    stage.status === "completed"
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                      : stage.status === "current"
-                        ? "border-[#C4A35A]/40 bg-[#C4A35A]/10 text-[#9B7C39]"
-                        : stage.status === "blocked"
-                          ? "border-red-200 bg-red-50 text-red-700"
-                          : "border-[#122B4A]/10 bg-[#F6F2E9] text-[#122B4A]/40";
+              <div className="mt-8">
+                <div className="flex items-center justify-end gap-5 mb-5 text-[10px] font-bold uppercase tracking-wider text-[#122B4A]/60">
+                  <span className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-emerald-500"></div> Concluído</span>
+                  <span className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-[#C4A35A]"></div> Em andamento</span>
+                  <span className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-[#122B4A]/15"></div> Pendente</span>
+                </div>
 
-                  return (
-                    <article key={stage.id} className={`rounded-2xl border p-4 ${stageStyles}`}>
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/70">
-                          {stage.status === "completed" ? (
-                            <CircleCheck className="h-5 w-5" />
-                          ) : stage.status === "current" ? (
-                            <Clock3 className="h-5 w-5" />
-                          ) : (
-                            <Icon className="h-5 w-5" />
-                          )}
+                <div className="relative">
+                  {/* Connecting Line (hidden on mobile, visible on lg) */}
+                  <div className="absolute top-[22px] left-5 right-5 h-1 bg-[#122B4A]/10 hidden lg:block rounded-full overflow-hidden">
+                    <div className="h-full bg-emerald-500 rounded-full transition-all duration-500" style={{ width: `${progress}%` }} />
+                  </div>
+
+                  <div className="flex flex-col lg:flex-row lg:justify-between gap-4 lg:gap-1">
+                    {stages.map((stage) => {
+                      const Icon = getStageIcon(stage.name);
+                      const isCompleted = stage.status === "completed";
+                      const isCurrent = stage.status === "current";
+                      const isBlocked = stage.status === "blocked";
+
+                      const circleColor = isCompleted ? "bg-emerald-500 text-white border-emerald-500"
+                                        : isCurrent ? "bg-[#C4A35A] text-white border-[#C4A35A]"
+                                        : isBlocked ? "bg-red-100 text-red-500 border-red-200"
+                                        : "bg-white text-[#122B4A]/30 border-[#122B4A]/15";
+
+                      return (
+                        <div key={stage.id} className="relative z-10 flex lg:flex-col items-center gap-3 lg:gap-2 text-left lg:text-center group flex-1">
+                          {/* Circle */}
+                          <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 ${circleColor} transition-transform group-hover:scale-105 bg-[#FFFCF7]`}>
+                            {isCompleted ? <CircleCheck className="h-5 w-5" /> : <Icon className="h-5 w-5" />}
+                          </div>
+
+                          {/* Text */}
+                          <div className="flex-1 lg:w-full">
+                            <h3 className={`font-black text-[11px] sm:text-xs leading-tight ${isCurrent || isCompleted ? "text-[#0B1D36]" : "text-[#0B1D36]/60"}`}>
+                              {stage.name}
+                            </h3>
+                            <p className={`mt-0.5 text-[9px] sm:text-[10px] font-bold ${isCurrent ? "text-[#C4A35A]" : "text-[#122B4A]/40"}`}>
+                              {stage.date}
+                            </p>
+                          </div>
                         </div>
-                        <span className="text-[10px] font-black uppercase tracking-[0.12em]">
-                          {stage.status === "completed"
-                            ? "Concluído"
-                            : stage.status === "current"
-                              ? "Em andamento"
-                              : stage.status === "blocked"
-                                ? "Bloqueado"
-                                : "Pendente"}
-                        </span>
-                      </div>
-                      <h3 className="mt-4 font-black text-[#0B1D36]">
-                        {stage.name}
-                      </h3>
-                      <p className="mt-2 text-xs font-semibold opacity-75">
-                        {stage.date}
-                      </p>
-                    </article>
-                  );
-                })}
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="mt-8 rounded-2xl bg-[#F6F2E9] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-[#122B4A]/5">
+                  <div>
+                    <div className="flex items-center gap-2 text-[13px] font-black text-[#0B1D36]">
+                      <Sparkles className="h-3.5 w-3.5 text-[#C4A35A]" />
+                      Indicador de Maturidade Ministerial
+                    </div>
+                    <p className="mt-1 text-[11px] text-[#122B4A]/60">
+                      Mostra em que ponto da jornada a pessoa se encontra e qual o próximo passo recomendado.
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-base font-black text-[#0B1D36]">{progress}% <span className="text-[10px] font-semibold text-[#122B4A]/60">da jornada concluída</span></p>
+                    <div className="mt-1.5 h-1.5 w-full sm:w-40 overflow-hidden rounded-full bg-[#122B4A]/10 ml-auto">
+                      <div className="h-full rounded-full bg-[#C4A35A]" style={{ width: `${progress}%` }} />
+                    </div>
+                  </div>
+                </div>
               </div>
             ) : (
               <div className="mt-8 rounded-2xl bg-[#F6F2E9] p-6 text-center">
@@ -1087,166 +1091,85 @@ export default async function PersonJourneyPage({
               </div>
             )}
 
-            {journeyData?.status === "active" && currentMilestone && (
-              <div className="mt-8 border-t border-[#122B4A]/10 pt-6">
-                <p className="mb-4 text-xs font-extrabold uppercase tracking-[0.15em] text-[#9B7C39]">
-                  Avanço da jornada
-                </p>
-                <CompleteMilestoneButton
-                  personJourneyId={journeyData.id}
-                  milestoneId={currentMilestone.id}
-                  milestoneName={currentMilestone.display_name}
-                  hasOpenNextStep={Boolean(openNextStep)}
-                  canManage={canManageJourney}
-                />
-              </div>
-            )}
 
-            {journeyData?.status === "completed" && (
-              <div className="mt-8 rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
-                <p className="font-black text-emerald-900">
-                  Jornada concluída
-                </p>
-                <p className="mt-2 text-sm leading-6 text-emerald-800/75">
-                  Todas as etapas desta jornada foram concluídas.
-                </p>
-              </div>
-            )}
 
-            {journeyData && (
-              <div className="mt-8 border-t border-[#122B4A]/10 pt-6">
-                <p className="mb-4 text-xs font-extrabold uppercase tracking-[0.15em] text-[#9B7C39]">
-                  Responsável pelo acompanhamento
-                </p>
-                <ResponsibleLeaderManager
-                  personJourneyId={journeyData.id}
-                  currentResponsiblePersonId={journeyData.responsible_person_id}
-                  currentResponsibleMembershipId={currentResponsibleMembershipId}
-                  currentResponsibleName={responsibleLeader}
-                  leaders={leaderOptions}
-                  canManage={
-                    canManageJourney &&
-                    ["not_started", "active", "paused"].includes(journeyData.status)
-                  }
-                />
-              </div>
-            )}
           </Card>
 
-          <Card variant="highlight">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#122B4A] text-white">
-              <Route className="h-6 w-6" />
+          <Card className="flex flex-col !border-[#9B7C39]/30">
+            <div className="flex items-center gap-3">
+              <Route className="h-5 w-5 text-[#9B7C39]" />
+              <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#9B7C39]">
+                Próxima Ação
+              </p>
             </div>
 
-            <p className="mt-6 text-xs font-extrabold uppercase tracking-[0.16em] text-[#9B7C39]">
-              Próxima ação
-            </p>
-
             {openNextStep ? (
-              <>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-[#122B4A]/8 px-3 py-1 text-xs font-extrabold text-[#122B4A]/65">
-                    {getNextStepStatusLabel(openNextStep.status)}
-                  </span>
-                  <span className="rounded-full bg-[#C4A35A]/15 px-3 py-1 text-xs font-extrabold text-[#8B7139]">
-                    Prioridade {getPriorityLabel(openNextStep.priority)}
-                  </span>
-                </div>
-
-                <h2 className="mt-4 text-2xl font-black text-[#0B1D36]">
+              <div className="mt-5 flex flex-col">
+                <h2 className="text-lg font-black text-[#0B1D36] leading-tight">
                   {openNextStep.title}
                 </h2>
 
-                <p className="mt-4 text-sm leading-7 text-[#122B4A]/65">
+                <p className="mt-1.5 text-xs leading-5 text-[#122B4A]/70">
                   {openNextStep.reason ?? openNextStep.description ?? "Ação registrada para acompanhamento."}
                 </p>
 
-                <div className="mt-5 rounded-2xl border border-[#122B4A]/10 bg-[#FFFCF7] p-4">
-                  <div className="flex items-center gap-2">
-                    <CalendarDays className="h-4 w-4 text-[#9B7C39]" />
-                    <span className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/45">
+                <div className="mt-5 space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-[#122B4A]/5 pb-2.5">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#122B4A]/50 uppercase tracking-wider">
+                      <UserRoundCheck className="h-3.5 w-3.5" />
+                      Responsável
+                    </div>
+                    <span className="text-xs font-semibold text-[#0B1D36]">
+                      {openNextStepResponsibleName}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between border-b border-[#122B4A]/5 pb-2.5">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#122B4A]/50 uppercase tracking-wider">
+                      <CalendarDays className="h-3.5 w-3.5" />
                       Prazo
+                    </div>
+                    <span className="text-xs font-semibold text-[#0B1D36]">
+                      {formatDeadline(openNextStep.due_at)}
                     </span>
                   </div>
-                  <p className="mt-2 font-black text-[#0B1D36]">
-                    {formatDeadline(openNextStep.due_at)}
-                  </p>
                 </div>
 
-                <div className="mt-3 rounded-2xl border border-[#122B4A]/10 bg-[#FFFCF7] p-4">
-                  <div className="flex items-center gap-2">
-                    <UserRoundCheck className="h-4 w-4 text-[#9B7C39]" />
-                    <span className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/45">
-                      Responsável pela ação
-                    </span>
-                  </div>
-                  <p className="mt-2 font-black text-[#0B1D36]">
-                    {openNextStepResponsibleName}
-                  </p>
+                <div className="mt-5">
+                  <NextStepStatusActions
+                    nextStepId={openNextStep.id}
+                    personId={personData.id}
+                    title={openNextStep.title}
+                    status={openNextStep.status}
+                    canManage={canManageJourney}
+                  />
                 </div>
-
-                <NextStepStatusActions
-                  nextStepId={openNextStep.id}
-                  personId={personData.id}
-                  title={openNextStep.title}
-                  status={openNextStep.status}
-                  canManage={canManageJourney}
-                />
-              </>
+              </div>
             ) : (
-              <>
-                <h2 className="mt-3 text-2xl font-black text-[#0B1D36]">
-                  Nenhum próximo passo aberto
+              <div className="mt-6 flex-1 flex flex-col justify-center">
+                <h2 className="text-xl font-black text-[#0B1D36]">
+                  Nenhuma ação pendente
                 </h2>
-                <p className="mt-4 text-sm leading-7 text-[#122B4A]/65">
+                <p className="mt-2 text-sm leading-6 text-[#122B4A]/70">
                   Crie uma ação clara para ajudar esta pessoa a avançar em sua jornada.
                 </p>
                 {canManageJourney && (
                   <Button
                     href={`/pessoas/${id}/proximo-passo`}
                     fullWidth
-                    className="mt-5"
+                    className="mt-6"
                   >
-                    Criar próximo passo
+                    Criar ação
                   </Button>
                 )}
-              </>
+              </div>
             )}
           </Card>
         </section>
 
-        {/* 5. DONS E CHAMADO & 6. TIMELINE */}
-        <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-          <div className="grid gap-6">
-
-
-            <Card>
-              <div className="flex items-center gap-3">
-                <Compass className="h-6 w-6 text-[#9B7C39]" />
-                <h2 className="text-xl font-black text-[#0B1D36]">
-                  Dons e Chamado
-                </h2>
-              </div>
-
-              {gifts.length > 0 ? (
-                <div className="mt-6">
-                  <GiftsChart data={gifts} />
-                </div>
-              ) : (
-                <div className="mt-6 rounded-2xl bg-[#F6F2E9] p-5">
-                  <Sparkles className="h-6 w-6 text-[#9B7C39]" />
-                  <p className="mt-3 font-black text-[#0B1D36]">
-                    Teste ainda não realizado
-                  </p>
-                  <p className="mt-2 text-sm leading-6 text-[#122B4A]/60">
-                    O resultado aparecerá aqui após a conclusão do teste.
-                  </p>
-                </div>
-              )}
-            </Card>
-          </div>
-
-          <Card>
+        {/* 4. TIMELINE, DONS, MINISTÉRIOS */}
+        <section className="grid gap-6 lg:grid-cols-3 items-start">
+          <Card className="order-2 lg:order-1">
             <div className="flex items-center gap-3">
               <Clock3 className="h-6 w-6 text-[#9B7C39]" />
               <h2 className="text-xl font-black text-[#0B1D36]">
@@ -1255,37 +1178,36 @@ export default async function PersonJourneyPage({
             </div>
 
             {timeline.length > 0 ? (
-              <div className="mt-7 space-y-6">
+              <div className="mt-6 space-y-5">
                 {timeline.map((item, index) => {
-                  const Icon = getTimelineIcon(item.type);
                   const isLatest = index === 0;
 
                   return (
                     <article key={item.id} className="relative flex gap-4">
                       {index < timeline.length - 1 && (
-                        <div className="absolute left-[27px] top-12 h-[calc(100%+16px)] w-px bg-[#122B4A]/15" />
+                        <div className="absolute left-[19px] top-10 h-[calc(100%+4px)] w-px bg-[#122B4A]/10" />
                       )}
 
                       <div
-                        className={`relative z-10 flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl text-center text-[9px] font-black ${
+                        className={`relative z-10 flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-full text-center text-[7px] font-black uppercase tracking-wider ${
                           item.type === "action_cancelled"
                             ? "bg-red-50 text-red-700"
                             : item.type === "action_completed"
                               ? "bg-emerald-50 text-emerald-700"
                               : isLatest
                                 ? "bg-[#C4A35A] text-[#0B1D36]"
-                                : "bg-[#122B4A] text-white"
+                                : "bg-[#122B4A]/5 text-[#122B4A]"
                         }`}
                       >
-                        <Icon className="mb-1 h-4 w-4" />
-                        {item.date}
+                        <span className="text-[11px] leading-tight">{item.date.substring(0, 2)}</span>
+                        <span className="opacity-70">{item.date.substring(3)}</span>
                       </div>
 
-                      <div className="pt-1">
-                        <h3 className="font-black text-[#0B1D36]">
+                      <div className="pt-0.5 pb-1">
+                        <h3 className="font-black text-sm text-[#0B1D36]">
                           {item.title}
                         </h3>
-                        <p className="mt-1 text-sm leading-6 text-[#122B4A]/60">
+                        <p className="mt-0.5 text-[11px] leading-5 text-[#122B4A]/60">
                           {item.description}
                         </p>
                       </div>
@@ -1301,22 +1223,41 @@ export default async function PersonJourneyPage({
               </div>
             )}
           </Card>
-        </section>
 
-        {/* 7. MINISTÉRIOS & 8. PASTOREIO */}
-        <section className="grid gap-6 md:grid-cols-2">
-          <Card>
+          <Card className="order-1 lg:order-2">
+            <div className="flex items-center gap-3">
+              <Compass className="h-6 w-6 text-[#9B7C39]" />
+              <h2 className="text-xl font-black text-[#0B1D36]">
+                Dons e Chamado
+              </h2>
+            </div>
+
+            {gifts.length > 0 ? (
+              <div className="mt-6">
+                <GiftsChart data={gifts} />
+              </div>
+            ) : (
+              <div className="mt-6 rounded-2xl bg-[#F6F2E9] p-5">
+                <Sparkles className="h-6 w-6 text-[#9B7C39]" />
+                <p className="mt-3 font-black text-[#0B1D36]">
+                  Teste ainda não realizado
+                </p>
+                <p className="mt-2 text-sm leading-6 text-[#122B4A]/60">
+                  O resultado aparecerá aqui após a conclusão do teste.
+                </p>
+              </div>
+            )}
+          </Card>
+
+          <Card className="order-3 lg:order-3">
             <div className="flex flex-col h-full justify-between gap-5">
               <div>
-                <div className="flex items-start gap-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#122B4A] text-white">
-                    <Users className="h-6 w-6" />
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#122B4A] text-white">
+                    <Users className="h-5 w-5" />
                   </div>
                   <div>
-                    <p className="text-xs font-extrabold uppercase tracking-[0.15em] text-[#9B7C39]">
-                      Módulo de Serviço
-                    </p>
-                    <h2 className="mt-2 text-xl font-black text-[#0B1D36]">
+                    <h2 className="text-xl font-black text-[#0B1D36] mt-1.5">
                       Ministérios
                     </h2>
                   </div>
@@ -1341,22 +1282,28 @@ export default async function PersonJourneyPage({
                   </div>
                 ) : personMinistries.length > 0 ? (
                   <div className="mt-6 flex flex-col gap-3">
+                    <p className="text-[10px] font-black uppercase tracking-[0.13em] text-emerald-600 mb-1">Atual</p>
                     {personMinistries.map(m => (
-                      <div key={m.id} className="rounded-2xl border border-[#122B4A]/10 bg-[#FFFCF7] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div>
-                          <h3 className="font-black text-[#0B1D36]">
-                            <Link href={`/ministerios/${m.ministry_id}`} className="hover:underline">
-                              {m.ministry_name}
-                            </Link>
-                          </h3>
-                          <p className="text-xs font-semibold text-[#122B4A]/60">
-                            Desde {m.joined_at ? new Date(m.joined_at).toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }) : 'data não registrada'}
-                          </p>
+                      <div key={m.id} className="rounded-2xl border border-[#122B4A]/5 bg-[#FFFCF7] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+                        <div className="flex items-center gap-4">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#C4A35A]/10 text-[#9B7C39]">
+                            <Users className="h-4 w-4" />
+                          </div>
+                          <div>
+                            <h3 className="font-black text-sm text-[#0B1D36]">
+                              <Link href={`/ministerios/${m.ministry_id}`} className="hover:underline">
+                                {m.ministry_name}
+                              </Link>
+                            </h3>
+                            <p className="text-[10px] font-bold text-[#122B4A]/40 uppercase mt-0.5">
+                              Desde {m.joined_at ? new Date(m.joined_at).toLocaleDateString("pt-BR", { month: "short", year: "numeric", timeZone: "UTC" }) : 'data não registrada'}
+                            </p>
+                          </div>
                         </div>
-                        <span className={`inline-flex rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-wider ${
+                        <span className={`inline-flex shrink-0 rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-wider ${
                           m.role === 'leader'
                             ? 'bg-[#C4A35A]/15 text-[#8B7139]'
-                            : 'bg-[#122B4A]/10 text-[#122B4A]/65'
+                            : 'bg-[#122B4A]/5 text-[#122B4A]/60'
                         }`}>
                           {m.role === 'leader' ? 'Líder' : 'Membro'}
                         </span>
@@ -1377,35 +1324,67 @@ export default async function PersonJourneyPage({
               </div>
             </div>
           </Card>
+        </section>
+
+        {/* AVANÇO DA JORNADA */}
+        {(journeyData?.status === "active" || journeyData?.status === "completed") && (
+          <section>
+            <Card>
+              {journeyData?.status === "active" && currentMilestone && (
+                <div>
+                  <p className="mb-4 text-xs font-extrabold uppercase tracking-[0.15em] text-[#9B7C39]">
+                    Avanço da jornada
+                  </p>
+                  <CompleteMilestoneButton
+                    personJourneyId={journeyData.id}
+                    milestoneId={currentMilestone.id}
+                    milestoneName={currentMilestone.display_name}
+                    hasOpenNextStep={Boolean(openNextStep)}
+                    canManage={canManageJourney}
+                  />
+                </div>
+              )}
+
+              {journeyData?.status === "completed" && (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+                  <p className="font-black text-emerald-900">
+                    Jornada concluída
+                  </p>
+                  <p className="mt-2 text-sm leading-6 text-emerald-800/75">
+                    Todas as etapas desta jornada foram concluídas.
+                  </p>
+                </div>
+              )}
+            </Card>
+          </section>
+        )}
+
+        {/* 5. PASTOREIO */}
+        <section>
 
           <Card>
-            <div className="flex flex-col h-full justify-between gap-5">
-              <div>
-                <div className="flex items-start gap-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#122B4A] text-white">
-                    <HeartHandshake className="h-6 w-6" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-extrabold uppercase tracking-[0.15em] text-[#9B7C39]">
-                      Registros Confidenciais
-                    </p>
-                    <h2 className="mt-2 text-xl font-black text-[#0B1D36]">
-                      Pastoreio
-                    </h2>
-                  </div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+              <div className="flex items-start sm:items-center gap-4">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#122B4A] text-white">
+                  <HeartHandshake className="h-6 w-6" />
                 </div>
-                <div className="mt-6 rounded-2xl bg-[#F6F2E9] p-5">
-                  <p className="font-black text-[#0B1D36]">
-                    Área restrita
+                <div>
+                  <p className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-[#9B7C39]">
+                    Registros Confidenciais
                   </p>
-                  <p className="mt-2 text-sm leading-6 text-[#122B4A]/60">
-                    Anotações e registros pastorais confidenciais da pessoa permanecerão separados da timeline geral, protegidos por permissões específicas de Liderança.
-                  </p>
+                  <h2 className="mt-1 text-xl font-black text-[#0B1D36]">
+                    Observações Pastorais
+                  </h2>
                 </div>
               </div>
-              <Button variant="outline" disabled className="w-full opacity-50">
-                Adicionar registro
-              </Button>
+            </div>
+            <div className="mt-6 rounded-2xl bg-[#F6F2E9] p-5">
+              <p className="font-black text-[#0B1D36]">
+                Área restrita
+              </p>
+              <p className="mt-2 text-[13px] leading-6 text-[#122B4A]/60">
+                Anotações e registros pastorais confidenciais da pessoa permanecerão separados da timeline geral, protegidos por permissões específicas de Liderança.
+              </p>
             </div>
           </Card>
         </section>
