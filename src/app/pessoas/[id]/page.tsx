@@ -9,6 +9,7 @@ import {
   Clock3,
   Compass,
   Crown,
+  Droplet,
   HeartHandshake,
   Mail,
   MapPin,
@@ -277,6 +278,10 @@ function getStageIcon(stageName: string) {
     case "Integração":
     case "Life":
       return Users;
+
+    // TODO(FUTURO): migrar mapeamento visual de display_name para internal_key
+    case "Batismo":
+      return Droplet;
 
     case "Crescimento":
       return BookOpen;
