@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   UserRoundCheck,
 } from "lucide-react";
+import { NEXT_STEP_TEMPLATES, type NextStepTemplate } from "@/lib/next-step-templates";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 
@@ -28,8 +29,7 @@ type LeaderOption = {
 type NextStepFormProps = {
   personId: string;
   personName: string;
-  defaultTitle: string;
-  defaultReason: string;
+  suggestedTemplateIds: string[];
   leaders: LeaderOption[];
   defaultResponsiblePersonId:
     | string
@@ -91,19 +91,20 @@ function createRequestId(): string {
 export function NextStepForm({
   personId,
   personName,
-  defaultTitle,
-  defaultReason,
+  suggestedTemplateIds,
   leaders,
   defaultResponsiblePersonId,
 }: NextStepFormProps) {
   const requestIdRef =
     useRef<string | null>(null);
 
+  const [stepMode, setStepMode] = useState<"select_template" | "form">("select_template");
+
   const [title, setTitle] =
-    useState(defaultTitle);
+    useState("");
 
   const [reason, setReason] =
-    useState(defaultReason);
+    useState("");
 
   const [description, setDescription] =
     useState("");
@@ -129,6 +130,21 @@ export function NextStepForm({
 
   const [createdNextStepId, setCreatedNextStepId] =
     useState<string | null>(null);
+
+  function handleSelectTemplate(template: NextStepTemplate | null) {
+    if (template) {
+      setTitle(template.title);
+      setReason(template.reason);
+      setDescription(template.description);
+      setPriority(template.priority);
+    } else {
+      setTitle("");
+      setReason("");
+      setDescription("");
+      setPriority("medium");
+    }
+    setStepMode("form");
+  }
 
   async function handleSubmit(
     event: FormEvent<HTMLFormElement>,
@@ -244,6 +260,7 @@ export function NextStepForm({
       defaultResponsiblePersonId ?? "",
     );
     setErrorMessage(null);
+    setStepMode("select_template");
   }
 
   if (createdNextStepId) {
@@ -288,6 +305,86 @@ export function NextStepForm({
     );
   }
 
+  if (stepMode === "select_template") {
+    const suggestedTemplates = suggestedTemplateIds
+      .map(id => NEXT_STEP_TEMPLATES.find(t => t.id === id))
+      .filter((t): t is NextStepTemplate => Boolean(t));
+
+    const otherTemplates = NEXT_STEP_TEMPLATES.filter(t => !suggestedTemplateIds.includes(t.id));
+
+    return (
+      <div className="space-y-6">
+        <Card>
+          <div className="flex items-start gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#122B4A] text-white">
+              <Route className="h-6 w-6" />
+            </div>
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#9B7C39]">
+                Nova ação para
+              </p>
+              <h2 className="mt-2 text-2xl font-black text-[#0B1D36]">
+                {personName}
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-[#122B4A]/60">
+                Selecione uma das ações sugeridas para este momento, ou crie uma ação personalizada.
+              </p>
+            </div>
+          </div>
+        </Card>
+
+        {suggestedTemplates.length > 0 && (
+          <div className="space-y-3">
+            <h3 className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#0B1D36] px-2">
+              Ações sugeridas
+            </h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {suggestedTemplates.map(template => (
+                <button
+                  key={template.id}
+                  type="button"
+                  onClick={() => handleSelectTemplate(template)}
+                  className="text-left bg-white border border-[#122B4A]/10 rounded-2xl p-5 transition-all hover:border-[#C4A35A] hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-[#C4A35A]/20"
+                >
+                  <h4 className="font-black text-[#0B1D36] text-sm">{template.title}</h4>
+                  <p className="mt-1.5 text-xs text-[#122B4A]/60 leading-5">{template.description}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-3">
+          <h3 className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#0B1D36] px-2">
+            Outras opções
+          </h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {otherTemplates.map(template => (
+              <button
+                key={template.id}
+                type="button"
+                onClick={() => handleSelectTemplate(template)}
+                className="text-left bg-white border border-[#122B4A]/10 rounded-2xl p-5 transition-all hover:border-[#122B4A]/30 focus:outline-none focus:ring-2 focus:ring-[#C4A35A]/20"
+              >
+                <h4 className="font-black text-[#0B1D36] text-sm">{template.title}</h4>
+                <p className="mt-1.5 text-xs text-[#122B4A]/60 leading-5 line-clamp-2">{template.description}</p>
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => handleSelectTemplate(null)}
+              className="text-left bg-[#F6F2E9] border border-[#122B4A]/10 rounded-2xl p-5 transition-all hover:border-[#122B4A]/30 focus:outline-none focus:ring-2 focus:ring-[#C4A35A]/20"
+            >
+              <h4 className="font-black text-[#0B1D36] text-sm">Criar outra ação</h4>
+              <p className="mt-1.5 text-xs text-[#122B4A]/60 leading-5">Preencher manualmente o título e os detalhes de um próximo passo customizado.</p>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <form
       onSubmit={handleSubmit}
@@ -299,7 +396,7 @@ export function NextStepForm({
             <Route className="h-6 w-6" />
           </div>
 
-          <div>
+          <div className="flex-1">
             <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#9B7C39]">
               Pessoa acompanhada
             </p>
@@ -308,10 +405,19 @@ export function NextStepForm({
               {personName}
             </h2>
 
-            <p className="mt-2 text-sm leading-6 text-[#122B4A]/60">
-              Registre uma ação clara, executável e
-              adequada ao momento atual da pessoa.
-            </p>
+            <div className="mt-4 flex items-center justify-between gap-4 flex-wrap">
+              <p className="text-sm leading-6 text-[#122B4A]/60">
+                Configure os detalhes da ação antes de salvar.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setStepMode("select_template")}
+              >
+                Mudar ação
+              </Button>
+            </div>
           </div>
         </div>
       </Card>

@@ -1153,19 +1153,35 @@ export default async function PersonJourneyPage({
             ) : (
               <div className="mt-6 flex-1 flex flex-col justify-center">
                 <h2 className="text-xl font-black text-[#0B1D36]">
-                  Nenhuma ação pendente
+                  {!journeyData ? "Esta pessoa ainda não iniciou sua Jornada" : "Nenhuma ação pendente"}
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-[#122B4A]/70">
-                  Crie uma ação clara para ajudar esta pessoa a avançar em sua jornada.
+                  {!journeyData ? "O primeiro passo é iniciar o desenvolvimento ministerial desta pessoa." : "Crie uma ação clara para ajudar esta pessoa a avançar em sua jornada."}
                 </p>
                 {canManageJourney && (
-                  <Button
-                    href={`/pessoas/${id}/proximo-passo`}
-                    fullWidth
-                    className="mt-6"
-                  >
-                    Criar ação
-                  </Button>
+                  <div className="mt-6 flex flex-col gap-3">
+                    {!journeyData ? (
+                      <>
+                        <div className="rounded-xl border border-[#122B4A]/10 bg-[#FFFCF7] px-4 py-3 text-xs text-[#122B4A]/70">
+                          Configure a Jornada Ministerial desta pessoa no painel de acompanhamento para rastrear seu progresso completo.
+                        </div>
+                        <Button
+                          href={`/pessoas/${id}/proximo-passo`}
+                          variant="outline"
+                          fullWidth
+                        >
+                          Criar outra ação
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        href={`/pessoas/${id}/proximo-passo`}
+                        fullWidth
+                      >
+                        Criar ação
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
             )}

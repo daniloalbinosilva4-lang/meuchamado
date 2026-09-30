@@ -82,18 +82,18 @@ export default async function NewNextStepPage({
 
       supabase
         .from("next_steps")
-        .select("id", {
-          count: "exact",
-          head: true,
-        })
+        .select("id, title, due_at, target_responsible_person_id")
         .eq("church_id", context.churchId)
         .eq("person_id", id)
-        .in("status", ["pending", "in_progress"]),
+        .in("status", ["pending", "in_progress"])
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
 
       supabase
         .from("person_journeys")
         .select(
-          "id, responsible_person_id, status, updated_at",
+          "id, journey_model_id, responsible_person_id, status, current_milestone_id, updated_at",
         )
         .eq("church_id", context.churchId)
         .eq("person_id", id)
@@ -255,15 +255,54 @@ export default async function NewNextStepPage({
       ? journeyResponsiblePersonId
       : null;
 
-  const openStepsCount = openStepsResult.count ?? 0;
+  const openStep = openStepsResult.data;
 
-  const defaultTitle = hasGiftTest
-    ? "Definir próximo passo após o Teste de Dons"
-    : "Convidar para realizar o Teste de Dons";
+  // We need to fetch current milestone internal_key if a journey is active
+  let currentMilestoneInternalKey: string | null = null;
+  let hasBaptismMilestone = false;
 
-  const defaultReason = hasGiftTest
-    ? "A pessoa concluiu o Teste de Dons e precisa de uma ação ministerial coerente com sua jornada, seus dons e sua disponibilidade."
-    : "O Teste de Dons pode apoiar a descoberta do chamado e ajudar na identificação de oportunidades de desenvolvimento e serviço.";
+  if (journeyResult.data?.journey_model_id) {
+    const { data: milestones } = await supabase
+      .from("journey_milestones")
+      .select("id, internal_key")
+      .eq("journey_model_id", journeyResult.data?.journey_model_id)
+      .eq("is_active", true);
+
+    if (milestones) {
+      const current = milestones.find(m => m.id === journeyResult.data?.current_milestone_id);
+      currentMilestoneInternalKey = current?.internal_key ?? null;
+      hasBaptismMilestone = milestones.some(m => m.internal_key === "baptism");
+    }
+  }
+
+  const ministriesResult = await supabase
+    .from("ministry_memberships")
+    .select("id", { count: "exact", head: true })
+    .eq("person_id", id)
+    .eq("church_id", context.churchId)
+    .eq("status", "active");
+  const hasMinistries = (ministriesResult.count ?? 0) > 0;
+
+  let suggestedTemplateIds: string[] = [];
+
+  if (!journeyResult.data) {
+    // If no journey, we do not suggest a journey start action anymore because it's technically a technical dependency to start via Server Action.
+    suggestedTemplateIds = [];
+  } else if (currentMilestoneInternalKey === "integration") {
+    suggestedTemplateIds = ["invite_integration", "join_life"];
+  } else if (currentMilestoneInternalKey === "community_life") {
+    if (hasBaptismMilestone) {
+      suggestedTemplateIds = ["baptism_followup", "spiritual_gifts_test"];
+    } else {
+      suggestedTemplateIds = ["spiritual_gifts_test", "ministry_conversation"];
+    }
+  } else if (!hasGiftTest) {
+    suggestedTemplateIds = ["spiritual_gifts_test", "ministry_conversation"];
+  } else if (hasGiftTest && !hasMinistries) {
+    suggestedTemplateIds = ["ministry_conversation", "join_ministry"];
+  } else {
+    suggestedTemplateIds = ["pastoral_contact"];
+  }
 
   return (
     <main className="min-h-screen bg-[#F6F2E9] text-[#122B4A]">
@@ -301,44 +340,67 @@ export default async function NewNextStepPage({
           </p>
         </section>
 
-        {openStepsCount > 0 && (
-          <section className="mt-8">
+        {openStep ? (
+          <section className="mt-8 space-y-6">
             <Card className="border-amber-200 bg-amber-50">
               <div className="flex items-start gap-3">
                 <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
-
-                <div>
+                <div className="flex-1">
                   <h3 className="font-black text-amber-950">
-                    Já existem ações abertas
+                    Já existe uma próxima ação em andamento
                   </h3>
-
                   <p className="mt-1 text-sm leading-6 text-amber-900/75">
-                    {person.full_name} possui{" "}
-                    {openStepsCount}{" "}
-                    {openStepsCount === 1
-                      ? "próximo passo aberto"
-                      : "próximos passos abertos"}
-                    . Confirme se esta nova ação realmente é
-                    necessária.
+                    Conclua ou cancele a ação atual antes de criar uma nova para {person.full_name}.
                   </p>
+
+                  <div className="mt-4 rounded-xl bg-white border border-amber-200/50 p-4 space-y-3">
+                    <div>
+                      <span className="text-[10px] font-bold text-amber-900/50 uppercase tracking-wider block mb-1">Ação atual</span>
+                      <span className="text-sm font-semibold text-amber-950">{openStep.title}</span>
+                    </div>
+                    {openStep.target_responsible_person_id && (
+                      <div>
+                        <span className="text-[10px] font-bold text-amber-900/50 uppercase tracking-wider block mb-1">Responsável</span>
+                        <span className="text-sm font-semibold text-amber-950">
+                          {leaders.find(l => l.personId === openStep.target_responsible_person_id)?.name ?? "Responsável atribuído"}
+                        </span>
+                      </div>
+                    )}
+                    {openStep.due_at && (
+                      <div>
+                        <span className="text-[10px] font-bold text-amber-900/50 uppercase tracking-wider block mb-1">Prazo</span>
+                        <span className="text-sm font-semibold text-amber-950">
+                          {new Date(openStep.due_at).toLocaleDateString("pt-BR")}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-6">
+                    <Link
+                      href={`/pessoas/${person.id}`}
+                      className="inline-flex h-12 w-full items-center justify-center rounded-xl bg-[#122B4A] px-6 font-bold text-white transition-all hover:bg-[#0B1D36] focus:outline-none focus:ring-2 focus:ring-[#122B4A]/20"
+                    >
+                      Voltar para o Perfil 360°
+                    </Link>
+                  </div>
                 </div>
               </div>
             </Card>
           </section>
+        ) : (
+          <section className="mt-8">
+            <NextStepForm
+              personId={person.id}
+              personName={person.full_name}
+              suggestedTemplateIds={suggestedTemplateIds}
+              leaders={leaders}
+              defaultResponsiblePersonId={
+                defaultResponsiblePersonId
+              }
+            />
+          </section>
         )}
-
-        <section className="mt-8">
-          <NextStepForm
-            personId={person.id}
-            personName={person.full_name}
-            defaultTitle={defaultTitle}
-            defaultReason={defaultReason}
-            leaders={leaders}
-            defaultResponsiblePersonId={
-              defaultResponsiblePersonId
-            }
-          />
-        </section>
 
         <section className="mt-8">
           <Card variant="highlight">
