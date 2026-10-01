@@ -29,6 +29,7 @@ import GiftsChart from "@/components/GiftsChart";
 import { CompleteMilestoneButton } from "./CompleteMilestoneButton";
 import { NextStepStatusActions } from "./NextStepStatusActions";
 import { ResponsibleLeaderManager } from "./ResponsibleLeaderManager";
+import { NEXT_STEP_TEMPLATES } from "@/lib/next-step-templates";
 
 export const dynamic = "force-dynamic";
 
@@ -490,6 +491,8 @@ export default async function PersonJourneyPage({
   let milestonesData: Array<{
     id: string;
     display_name: string;
+    internal_key: string;
+    is_active: boolean;
     position: number;
   }> = [];
 
@@ -506,7 +509,7 @@ export default async function PersonJourneyPage({
         supabase
           .from("journey_milestones")
           .select(
-            "id, display_name, position",
+            "id, display_name, position, internal_key, is_active",
           )
           .eq(
             "journey_model_id",
@@ -629,6 +632,34 @@ export default async function PersonJourneyPage({
         )?.name ??
         "Responsável não localizado"
       : "A definir";
+
+  let milestoneToComplete: {
+    personJourneyId: string;
+    milestoneId: string;
+    milestoneName: string;
+  } | null = null;
+
+  if (openNextStep && journeyData && canManageJourney) {
+    const matchedTemplate = NEXT_STEP_TEMPLATES.find((t) => t.title === openNextStep.title);
+    if (matchedTemplate?.relatedMilestoneKey) {
+      const targetMilestone = milestonesData.find((m) => m.internal_key === matchedTemplate.relatedMilestoneKey);
+
+      // Apenas avança se a milestone for exatamente a atual da jornada da pessoa.
+      if (targetMilestone && targetMilestone.id === journeyData.current_milestone_id && targetMilestone.is_active) {
+        const state = milestoneStatesData.find((s) => s.milestone_id === targetMilestone.id);
+
+        // Só permite completar simultaneamente se já estiver explicitamente "in_progress".
+        // (Se estiver 'pending', significa que o usuário precisaria primeiro iniciar a etapa)
+        if (state?.status === "in_progress") {
+          milestoneToComplete = {
+            personJourneyId: journeyData.id,
+            milestoneId: targetMilestone.id,
+            milestoneName: targetMilestone.display_name,
+          };
+        }
+      }
+    }
+  }
 
   const eventTypeIds = Array.from(
     new Set(
@@ -1147,6 +1178,7 @@ export default async function PersonJourneyPage({
                     title={openNextStep.title}
                     status={openNextStep.status}
                     canManage={canManageJourney}
+                    milestoneToComplete={milestoneToComplete}
                   />
                 </div>
               </div>

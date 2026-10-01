@@ -62,15 +62,40 @@ export function CompleteMilestoneButton({
         }),
       });
 
-      const result = (await response.json()) as
-        CompleteMilestoneResponse | { message?: string };
+      const contentType = response.headers.get("content-type") || "";
+      const isJson = contentType.includes("application/json");
 
-      if (!response.ok || !("completed" in result)) {
-        throw new Error(
-          "message" in result && result.message
-            ? result.message
-            : "Não foi possível concluir a etapa.",
-        );
+      if (!response.ok) {
+        if (isJson) {
+          const errorResult = (await response.json()) as { message?: string };
+          throw new Error(
+            errorResult.message || "Não foi possível concluir a etapa. Tente novamente."
+          );
+        }
+
+        if (response.status === 404) {
+          throw new Error("Não foi possível localizar o serviço de conclusão da etapa. Tente novamente.");
+        }
+
+        if (response.status === 401 || response.status === 403) {
+          throw new Error("Sua sessão não permite concluir esta etapa.");
+        }
+
+        if (response.status >= 500) {
+          throw new Error("Não foi possível concluir a etapa neste momento.");
+        }
+
+        throw new Error("Não foi possível concluir a etapa. Tente novamente.");
+      }
+
+      if (!isJson) {
+        throw new Error("Não foi possível concluir a etapa. Tente novamente.");
+      }
+
+      const result = (await response.json()) as CompleteMilestoneResponse;
+
+      if (!("completed" in result)) {
+        throw new Error("Não foi possível concluir a etapa.");
       }
 
       if (result.journeyCompleted) {

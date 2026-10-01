@@ -4,6 +4,7 @@ export type NextStepTemplate = {
   description: string;
   reason: string;
   priority: "low" | "medium" | "high" | "urgent";
+  relatedMilestoneKey?: string;
 };
 
 export const NEXT_STEP_TEMPLATES: NextStepTemplate[] = [
@@ -13,6 +14,7 @@ export const NEXT_STEP_TEMPLATES: NextStepTemplate[] = [
     description: "Fazer contato para convidar a pessoa para a próxima etapa de Integração.",
     reason: "Facilitar o processo de integração e pertencimento à igreja.",
     priority: "medium",
+    relatedMilestoneKey: "integration"
   },
   {
     id: "join_life",
@@ -20,6 +22,7 @@ export const NEXT_STEP_TEMPLATES: NextStepTemplate[] = [
     description: "Apresentar as opções de Life (Pequenos Grupos) adequados ao perfil da pessoa.",
     reason: "Promover a comunhão e o cuidado pastoral contínuo.",
     priority: "medium",
+    relatedMilestoneKey: "community_life"
   },
   {
     id: "baptism_followup",
@@ -27,6 +30,7 @@ export const NEXT_STEP_TEMPLATES: NextStepTemplate[] = [
     description: "Conversar sobre a decisão e os passos necessários para o batismo.",
     reason: "A pessoa encontra-se no momento ideal para tomar esta decisão pública de fé.",
     priority: "medium",
+    relatedMilestoneKey: "baptism"
   },
   {
     id: "spiritual_gifts_test",

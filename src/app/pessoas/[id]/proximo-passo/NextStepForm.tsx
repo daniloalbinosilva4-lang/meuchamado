@@ -335,16 +335,16 @@ export function NextStepForm({
 
         {suggestedTemplates.length > 0 && (
           <div className="space-y-3">
-            <h3 className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#0B1D36] px-2">
-              Ações sugeridas
+            <h3 className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#0B1D36] px-2">
+              Ações sugeridas para este momento
             </h3>
             <div className="grid gap-3 sm:grid-cols-2">
-              {suggestedTemplates.map(template => (
+              {suggestedTemplates.slice(0, 3).map(template => (
                 <button
                   key={template.id}
                   type="button"
                   onClick={() => handleSelectTemplate(template)}
-                  className="text-left bg-white border border-[#122B4A]/10 rounded-2xl p-5 transition-all hover:border-[#C4A35A] hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-[#C4A35A]/20"
+                  className="text-left bg-[#FFFCF7] border-2 border-[#C4A35A]/30 rounded-2xl p-5 transition-all hover:border-[#C4A35A] hover:bg-[#F6F2E9] hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-[#C4A35A]/20"
                 >
                   <h4 className="font-black text-[#0B1D36] text-sm">{template.title}</h4>
                   <p className="mt-1.5 text-xs text-[#122B4A]/60 leading-5">{template.description}</p>
@@ -355,8 +355,8 @@ export function NextStepForm({
         )}
 
         <div className="space-y-3">
-          <h3 className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#0B1D36] px-2">
-            Outras opções
+          <h3 className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#0B1D36] px-2 mt-4">
+            Outras ações
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
             {otherTemplates.map(template => (

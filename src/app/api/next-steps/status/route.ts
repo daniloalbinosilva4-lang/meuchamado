@@ -9,6 +9,8 @@ type ChangeStatusBody = {
   nextStepId?: unknown;
   targetStatus?: unknown;
   cancellationReason?: unknown;
+  personJourneyId?: unknown;
+  milestoneId?: unknown;
 };
 
 type ChangedStatusRow = {
@@ -17,6 +19,7 @@ type ChangedStatusRow = {
   church_id: string;
   previous_status: string;
   new_status: string;
+  journey_completed?: boolean;
 };
 
 const allowedStatuses = new Set([
@@ -64,6 +67,24 @@ function getSafeDatabaseError(message: string): {
   status: number;
   message: string;
 } {
+  const relationalErrors = [
+    "Parâmetros de jornada incompletos",
+    "Próximo passo vinculado a outra jornada",
+    "Próximo passo vinculado a outra etapa",
+    "O próximo passo pertence a uma pessoa diferente da jornada",
+    "O próximo passo pertence a uma igreja diferente da jornada",
+    "A etapa informada não é a etapa atual da jornada desta pessoa",
+    "Estado da etapa não encontrado para esta jornada",
+    "A etapa precisa estar em progresso (in_progress) para ser concluída simultaneamente com a ação"
+  ];
+
+  if (relationalErrors.some((item) => message.includes(item))) {
+    return {
+      status: 400,
+      message: "Os dados da ação não correspondem à etapa atual da Jornada.",
+    };
+  }
+
   const knownErrors = [
     "O próximo passo não foi encontrado.",
     "Situação de destino inválida.",
@@ -187,6 +208,30 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const personJourneyId = body.personJourneyId ? getText(body.personJourneyId, 50) : null;
+  const milestoneId = body.milestoneId ? getText(body.milestoneId, 50) : null;
+
+  if ((personJourneyId && !milestoneId) || (!personJourneyId && milestoneId)) {
+    return NextResponse.json(
+      { message: "Dados inconsistentes para o avanço da jornada." },
+      { status: 400 },
+    );
+  }
+
+  if (personJourneyId && !isValidUuid(personJourneyId)) {
+    return NextResponse.json(
+      { message: "A jornada informada é inválida." },
+      { status: 400 },
+    );
+  }
+
+  if (milestoneId && !isValidUuid(milestoneId)) {
+    return NextResponse.json(
+      { message: "A etapa informada é inválida." },
+      { status: 400 },
+    );
+  }
+
   const supabase = await createServerSupabaseClient();
 
   const contextResult =
@@ -205,20 +250,38 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { data, error } = await supabase.rpc(
-    "change_next_step_status",
-    {
-      target_next_step_id: nextStepId,
-      target_status: targetStatus,
-      cancel_reason:
-        targetStatus === "cancelled"
-          ? cancellationReason
-          : null,
-    },
-  );
+  let data;
+  let error;
+
+  if (targetStatus === "completed") {
+    const res = await supabase.rpc(
+      "complete_next_step_with_optional_milestone",
+      {
+        target_next_step_id: nextStepId,
+        target_person_journey_id: personJourneyId,
+        target_milestone_id: milestoneId,
+      },
+    );
+    data = res.data;
+    error = res.error;
+  } else {
+    const res = await supabase.rpc(
+      "change_next_step_status",
+      {
+        target_next_step_id: nextStepId,
+        target_status: targetStatus,
+        cancel_reason:
+          targetStatus === "cancelled"
+            ? cancellationReason
+            : null,
+      },
+    );
+    data = res.data;
+    error = res.error;
+  }
 
   if (error) {
-    console.error("Erro ao alterar próximo passo.");
+    console.error("Erro ao alterar próximo passo.", error);
 
     const safeError = getSafeDatabaseError(error.message);
 
@@ -262,6 +325,8 @@ export async function POST(request: NextRequest) {
       previousStatus: row.previous_status,
       newStatus: row.new_status,
       updated: true,
+      // If we also completed the milestone, row will contain journey info too
+      journeyCompleted: row.journey_completed,
     },
     {
       status: 200,
