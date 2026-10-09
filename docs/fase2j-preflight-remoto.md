@@ -76,3 +76,9 @@ Status geral: **GO para Deploy da Aplicação (HMAC e Deploy pendentes)**.
 Pendências restantes:
 - provisionar chave HMAC ativa no banco e variáveis server-side na Vercel;
 - executar deploy da aplicação na Vercel e realizar smoke test.
+
+## Conclusão da Fase 2J
+- **Deployment:** 9rSdDfmcvS8aNzv4zZ1fJNBdCenF
+- **Commit publicado:** b5b7152018c47912f03123160c48c19b37edfbec
+- **Aceite do operador em 09/10/2026:** upload, persistência após F5, substituição e remoção aprovados.
+- **Status Final:** Fase 2J concluída funcionalmente em produção.

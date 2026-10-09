@@ -295,10 +295,11 @@ Bloqueios para execução em produção:
 6. **Integração Git/Vercel está em GO Técnico Parcial:** A separação de Preview/Production foi efetuada com sucesso. A barreira de publicação (`ignoreCommand`) foi salva e confirmada pelo operador no Dashboard, mas ainda não foi testada por um novo deploy. O arquivo `.env.prod.tmp` local foi analisado confirmando OIDC expirado e sua exclusão futura foi configurada (`.vercelignore`), porém o conteúdo vazado do arquivo remoto existente não pode ser comprovado. Vercel Protection (SSO) está ativo, mas não substitui a barreira de publicação. Fica mantida a exigência de aprovação explícita.
 7. Owners, ACLs, RLS, extensão `pgcrypto` e colisões dos demais objetos ainda precisam do preflight remoto aplicável.
 8. O staging contém versões antigas; o futuro commit deve usar o conteúdo final validado do working tree. O staging não foi modificado nesta rodada.
-9. A chave HMAC e as variáveis Vercel ainda não existem por decisão deliberada desta preparação.
+9. O provisionamento HMAC foi concluído com sucesso. A barreira de deploy Vercel permanece como configurada pelo operador, ainda sem teste funcional.
 10. **Aplicações e Deploy Pendentes:** As três migrations originais e a migração de correção `secure_rpc_grants` foram aplicadas com sucesso (exit code 0). As verificações pós-aplicação atestam que nas três RPCs do processo o acesso é restrito (`anon=false`, `authenticated=true`, `PUBLIC=false`).
-11. Commit da correção pendente de staging e push.
-12. A chave HMAC e as variáveis Vercel ainda não existem e o Deploy da aplicação na Vercel aguarda liberação.
+11. O commit 780d0ae empacotou as correções, pronto para deploy isolado.
+12. **Provisionamento HMAC Concluído:** A chave foi injetada no banco e configurada na Vercel (Production) como Sensitive (Exit Code 0). Custódia DPAPI preservada.
+13. O deploy do novo código na Vercel aguarda liberação.
 
 ## 10. Critério de GO
 
@@ -313,3 +314,9 @@ A publicação só recebe GO quando:
 - o backup lógico seletivo permanece íntegro, há proteção aprovada dos bytes físicos do Storage e estão registradas as limitações de recuperação dos serviços gerenciados;
 - KID e segredo ainda serão tratados exclusivamente por canal seguro;
 - a sequência migrations → chave no banco → variáveis server-side → deploy → smoke test está autorizada como uma única mudança controlada.
+
+## 11. Conclusão
+- **Deployment:** 9rSdDfmcvS8aNzv4zZ1fJNBdCenF
+- **Commit publicado:** b5b7152018c47912f03123160c48c19b37edfbec
+- **Aceite do operador em 09/10/2026:** upload, persistência após F5, substituição e remoção aprovados.
+- **Status Final:** Fase 2J concluída funcionalmente em produção.
