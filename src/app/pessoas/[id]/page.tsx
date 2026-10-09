@@ -31,6 +31,10 @@ import { NextStepStatusActions } from "./NextStepStatusActions";
 import { PersonAvatar } from "./PersonAvatar";
 import { ResponsibleLeaderManager } from "./ResponsibleLeaderManager";
 import { NEXT_STEP_TEMPLATES } from "@/lib/next-step-templates";
+import {
+  projectBaptismMilestone,
+  type JourneyTimelineMilestone,
+} from "@/lib/journey-timeline";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +61,7 @@ type JourneyMilestoneStatus =
 type JourneyStage = {
   id: string;
   name: string;
+  internalKey: string;
   status: JourneyStageStatus;
   date: string;
 };
@@ -272,18 +277,22 @@ function extractGifts(
   }));
 }
 
-function getStageIcon(stageName: string) {
-  switch (stageName) {
+function getStageIcon(stage: JourneyStage) {
+  switch (stage.internalKey) {
+    case "baptism":
+      return Droplet;
+
+    default:
+      break;
+  }
+
+  switch (stage.name) {
     case "Primeiro Contato":
       return HeartHandshake;
 
     case "Integração":
     case "Life":
       return Users;
-
-    // TODO(FUTURO): migrar mapeamento visual de display_name para internal_key
-    case "Batismo":
-      return Droplet;
 
     case "Crescimento":
       return BookOpen;
@@ -512,6 +521,9 @@ export default async function PersonJourneyPage({
     completed_at: string | null;
   }> = [];
 
+  let baptismMilestoneForDisplay: JourneyTimelineMilestone | null =
+    null;
+
   if (journeyData) {
     const [milestonesResult, statesResult] =
       await Promise.all([
@@ -548,6 +560,55 @@ export default async function PersonJourneyPage({
     milestoneStatesData =
       (statesResult.data ??
         []) as typeof milestoneStatesData;
+
+    // Existing journeys remain attached to their original model. When that
+    // model predates Baptism, project the active Baptism milestone from this
+    // church's current model only for the visual trail; never persist it.
+    if (
+      !milestonesData.some(
+        (milestone) => milestone.internal_key === "baptism",
+      )
+    ) {
+      const { data: currentModelBaptism } = await supabase
+        .from("journey_milestones")
+        .select("id")
+        .eq("journey_model_id", journeyData.journey_model_id)
+        .eq("internal_key", "baptism")
+        .limit(1);
+
+      if (!currentModelBaptism?.length) {
+        const { data: defaultJourneyModel } = await supabase
+          .from("journey_models")
+          .select("id")
+          .eq("church_id", context.churchId)
+          .eq("status", "active")
+          .eq("is_default", true)
+          .neq("id", journeyData.journey_model_id)
+          .maybeSingle();
+
+        if (defaultJourneyModel) {
+          const { data: baptismMilestone } = await supabase
+            .from("journey_milestones")
+            .select(
+              "id, display_name, position, internal_key, is_active",
+            )
+            .eq("journey_model_id", defaultJourneyModel.id)
+            .eq("internal_key", "baptism")
+            .eq("is_active", true)
+            .maybeSingle();
+
+          if (baptismMilestone) {
+            baptismMilestoneForDisplay = {
+              id: baptismMilestone.id,
+              displayName: baptismMilestone.display_name,
+              internalKey: baptismMilestone.internal_key,
+              isActive: baptismMilestone.is_active,
+              position: baptismMilestone.position,
+            };
+          }
+        }
+      }
+    }
   }
 
   const [
@@ -737,8 +798,22 @@ export default async function PersonJourneyPage({
     ]),
   );
 
+  const timelineMilestones: JourneyTimelineMilestone[] =
+    milestonesData.map((milestone) => ({
+      id: milestone.id,
+      displayName: milestone.display_name,
+      internalKey: milestone.internal_key,
+      isActive: milestone.is_active,
+      position: milestone.position,
+    }));
+
+  const displayMilestones = projectBaptismMilestone(
+    timelineMilestones,
+    baptismMilestoneForDisplay,
+  );
+
   const stages: JourneyStage[] =
-    milestonesData.map((milestone) => {
+    displayMilestones.map((milestone) => {
       const state =
         milestoneStateById.get(milestone.id);
 
@@ -763,7 +838,8 @@ export default async function PersonJourneyPage({
 
       return {
         id: milestone.id,
-        name: milestone.display_name,
+        name: milestone.displayName,
+        internalKey: milestone.internalKey,
         status,
         date:
           status === "completed"
@@ -1082,7 +1158,7 @@ export default async function PersonJourneyPage({
 
                   <div className="flex flex-col lg:flex-row lg:justify-between gap-4 lg:gap-1">
                     {stages.map((stage) => {
-                      const Icon = getStageIcon(stage.name);
+                      const Icon = getStageIcon(stage);
                       const isCompleted = stage.status === "completed";
                       const isCurrent = stage.status === "current";
                       const isBlocked = stage.status === "blocked";
