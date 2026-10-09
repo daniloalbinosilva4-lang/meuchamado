@@ -87,11 +87,19 @@ type Mission = {
   responsibleName: string;
   actionResponsibleName: string;
   origin: "registered" | "suggested";
+  dueStatus?: {
+    type: "overdue" | "due_today" | "upcoming" | "no_due";
+    days?: number;
+    label?: string;
+  };
+  filterCategory?: "overdue" | "unassigned" | "no_action" | "pending";
 };
 
 type CentralPastoralPageProps = {
   searchParams: Promise<{
     scope?: string | string[];
+    filter?: string | string[];
+    expanded?: string | string[];
   }>;
 };
 
@@ -269,6 +277,16 @@ export default async function CentralPastoralPage({
     parameters.scope,
     "all",
   );
+
+  const selectedFilter = getParameter(
+    parameters.filter,
+    "all",
+  );
+
+  const isExpanded = getParameter(
+    parameters.expanded,
+    "false",
+  ) === "true";
 
   const supabase =
     await createServerSupabaseClient();
@@ -842,7 +860,6 @@ export default async function CentralPastoralPage({
 
         return 0;
       })
-      .slice(0, 3)
       .map((step) => {
         const group =
           groupByPersonId.get(
@@ -852,6 +869,29 @@ export default async function CentralPastoralPage({
         const person =
           group?.canonical ??
           peopleById.get(step.person_id);
+
+        let dueStatus: Mission["dueStatus"] = { type: "no_due" };
+        let filterCategory: Mission["filterCategory"] = "pending";
+
+        if (step.due_at) {
+          const due = new Date(step.due_at);
+          const now = new Date();
+          const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+          const todayEnd = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000 - 1);
+
+          if (due < todayStart) {
+            const diffMs = todayStart.getTime() - new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime();
+            const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+            dueStatus = { type: "overdue", days, label: `Atrasada há ${days} dia${days === 1 ? '' : 's'}` };
+            filterCategory = "overdue";
+          } else if (due >= todayStart && due <= todayEnd) {
+            dueStatus = { type: "due_today", days: 0, label: "Vence hoje" };
+          } else {
+            const diffMs = new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime() - todayStart.getTime();
+            const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+            dueStatus = { type: "upcoming", days, label: `Vence em ${days} dia${days === 1 ? '' : 's'}` };
+          }
+        }
 
         return {
           title: step.title,
@@ -881,8 +921,29 @@ export default async function CentralPastoralPage({
               : "A definir",
 
           origin: "registered",
+          dueStatus,
+          filterCategory,
         };
       });
+
+  const unassignedResponsibleMissions: Mission[] = scopedIdentityGroups
+    .filter((group) => {
+      const journey = getJourneyForGroup(group);
+      return !journey?.responsible_person_id;
+    })
+    .map((group) => {
+      return {
+        title: `Pessoa sem responsável`,
+        reason: `Nenhum líder foi designado para acompanhar a jornada pastoral de ${group.canonical.full_name}.`,
+        priority: "Alta",
+        href: `/pessoas/${group.canonical.id}`,
+        responsibleName: "Não definido",
+        actionResponsibleName: "A definir",
+        origin: "suggested",
+        dueStatus: { type: "no_due", label: "Sem líder" },
+        filterCategory: "unassigned",
+      };
+    });
 
   const suggestedMissions: Mission[] =
     scopedIdentityGroups
@@ -919,7 +980,7 @@ export default async function CentralPastoralPage({
 
           priority: "Média",
 
-          href: `/pessoas/${group.canonical.id}`,
+          href: `/pessoas/${group.canonical.id}/proximo-passo`,
 
           responsibleName:
             getResponsibleNameForGroup(group),
@@ -928,13 +989,45 @@ export default async function CentralPastoralPage({
             "A definir",
 
           origin: "suggested",
-        } satisfies Mission;
+          dueStatus: { type: "no_due", label: "Sugestão" },
+          filterCategory: "no_action",
+        };
       });
 
-  const missions = [
+  let allMissions = [
     ...registeredMissions,
+    ...unassignedResponsibleMissions,
     ...suggestedMissions,
-  ].slice(0, 3);
+  ];
+
+  const typeWeight: Record<string, number> = {
+    overdue: 4,
+    due_today: 3,
+    upcoming: 2,
+    no_due: 1,
+  };
+
+  allMissions.sort((a, b) => {
+    const wA = typeWeight[a.dueStatus?.type || "no_due"];
+    const wB = typeWeight[b.dueStatus?.type || "no_due"];
+    if (wA !== wB) return wB - wA;
+
+    if (a.dueStatus?.type === "overdue" && b.dueStatus?.type === "overdue") {
+       return (b.dueStatus.days || 0) - (a.dueStatus.days || 0);
+    }
+    if (a.dueStatus?.type === "upcoming" && b.dueStatus?.type === "upcoming") {
+       return (a.dueStatus.days || 0) - (b.dueStatus.days || 0);
+    }
+
+    return 0;
+  });
+
+  if (selectedFilter !== "all") {
+    allMissions = allMissions.filter(m => m.filterCategory === selectedFilter);
+  }
+
+  const totalMissionsCount = allMissions.length;
+  const missions = isExpanded ? allMissions : allMissions.slice(0, 3);
 
   const actionsWithoutResponsible =
     scopedNextSteps.filter(
@@ -1269,20 +1362,19 @@ export default async function CentralPastoralPage({
                   Próximos passos
                 </h2>
               </div>
+            </div>
 
-              <Button
-                href="/pessoas"
-                variant="ghost"
-                size="sm"
-              >
-                Ver pessoas
-                <ArrowRight className="h-4 w-4" />
-              </Button>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button href={`?scope=${selectedScope}&filter=all&expanded=${isExpanded}`} variant={selectedFilter === "all" ? "primary" : "outline"} size="sm">Todas</Button>
+              <Button href={`?scope=${selectedScope}&filter=overdue&expanded=${isExpanded}`} variant={selectedFilter === "overdue" ? "primary" : "outline"} size="sm">Atrasadas</Button>
+              <Button href={`?scope=${selectedScope}&filter=unassigned&expanded=${isExpanded}`} variant={selectedFilter === "unassigned" ? "primary" : "outline"} size="sm">Sem responsável</Button>
+              <Button href={`?scope=${selectedScope}&filter=no_action&expanded=${isExpanded}`} variant={selectedFilter === "no_action" ? "primary" : "outline"} size="sm">Sem próxima ação</Button>
             </div>
 
             {missions.length > 0 ? (
-              <div className="mt-6 divide-y divide-[#122B4A]/10">
-                {missions.map((mission) => (
+              <>
+                <div className="mt-6 divide-y divide-[#122B4A]/10">
+                  {missions.map((mission) => (
                   <article
                     key={`${mission.href}-${mission.title}`}
                     className="grid gap-4 py-5 first:pt-0 last:pb-0 md:grid-cols-[1fr_auto] md:items-center"
@@ -1294,8 +1386,23 @@ export default async function CentralPastoralPage({
                         </h3>
 
                         <span className="rounded-full bg-[#C4A35A]/15 px-2.5 py-1 text-xs font-bold text-[#8B7139]">
-                          {mission.priority}
-                        </span>
+                            {mission.priority}
+                          </span>
+                          {mission.dueStatus?.type === "overdue" && (
+                            <span className="rounded-full bg-red-100 px-2.5 py-1 text-xs font-bold text-red-700 border border-red-200">
+                              🔴 {mission.dueStatus.label}
+                            </span>
+                          )}
+                          {mission.dueStatus?.type === "due_today" && (
+                            <span className="rounded-full bg-orange-100 px-2.5 py-1 text-xs font-bold text-orange-700 border border-orange-200">
+                              🟠 {mission.dueStatus.label}
+                            </span>
+                          )}
+                          {mission.dueStatus?.type === "upcoming" && (
+                            <span className="rounded-full bg-yellow-100 px-2.5 py-1 text-xs font-bold text-yellow-700 border border-yellow-200">
+                              🟡 {mission.dueStatus.label}
+                            </span>
+                          )}
 
                         {mission.origin ===
                           "suggested" && (
@@ -1334,6 +1441,14 @@ export default async function CentralPastoralPage({
                   </article>
                 ))}
               </div>
+              {!isExpanded && totalMissionsCount > 3 && (
+                <div className="mt-4 pt-4 border-t border-[#122B4A]/10 text-center">
+                  <Button href={`?scope=${selectedScope}&filter=${selectedFilter}&expanded=true`} variant="outline" className="w-full sm:w-auto">
+                    Ver todas ({totalMissionsCount})
+                  </Button>
+                </div>
+              )}
+              </>
             ) : (
               <div className="mt-6 rounded-2xl bg-[#F6F2E9] p-6 text-center">
                 <CircleCheck className="mx-auto h-8 w-8 text-emerald-600" />
