@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { AvatarFallback } from "@/components/ui/AvatarFallback";
 import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
@@ -34,6 +35,7 @@ type PersonRow = {
   situation: string;
   city: string | null;
   created_at: string;
+  photo_url?: string | null;
 };
 
 type JourneyRow = {
@@ -83,6 +85,7 @@ type PersonListItem = {
   responsibleName: string;
   isMine: boolean;
   initials: string;
+  photoUrl: string | null;
 };
 
 function getParameter(
@@ -182,7 +185,7 @@ export default async function PeoplePage({
   const peopleQuery = supabase
     .from("people")
     .select(
-      "id, full_name, email, phone, situation, city, created_at",
+      "id, full_name, email, phone, situation, city, created_at, photo_url",
     )
     .eq("church_id", context.churchId)
     .neq("situation", "archived");
@@ -214,6 +217,20 @@ export default async function PeoplePage({
 
   const people: PersonRow[] = peopleData ?? [];
   const personIds = people.map((person) => person.id);
+
+  const pathsToSign = Array.from(new Set(people.map(p => p.photo_url).filter((url): url is string => Boolean(url))));
+  const signedUrlsMap = new Map<string, string>();
+
+  if (pathsToSign.length > 0) {
+    const { data: signedUrlsData } = await supabase.storage.from("profile-photos").createSignedUrls(pathsToSign, 3600);
+    if (signedUrlsData) {
+      signedUrlsData.forEach(item => {
+        if (!item.error && item.signedUrl && item.path) {
+           signedUrlsMap.set(item.path, item.signedUrl);
+        }
+      });
+    }
+  }
 
   let journeys: JourneyRow[] = [];
   let events: EventRow[] = [];
@@ -393,6 +410,7 @@ export default async function PeoplePage({
         Boolean(currentUserPersonId) &&
         responsiblePersonId === currentUserPersonId,
       initials: getInitials(person.full_name),
+      photoUrl: person.photo_url ? (signedUrlsMap.get(person.photo_url) || null) : null,
     };
   });
 
@@ -607,9 +625,12 @@ export default async function PeoplePage({
             {filteredItems.map((person) => (
               <Card key={person.id} className="h-full">
                 <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#122B4A] text-lg font-black text-white">
-                    {person.initials}
-                  </div>
+                  <AvatarFallback
+                    photoUrl={person.photoUrl}
+                    alt={person.name}
+                    initials={person.initials}
+                    className="h-14 w-14 rounded-2xl text-lg"
+                  />
 
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">

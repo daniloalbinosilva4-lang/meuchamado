@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { AvatarFallback } from "@/components/ui/AvatarFallback";
 import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
@@ -30,6 +31,7 @@ type PersonRow = {
   phone_normalized: string | null;
   situation: string;
   created_at: string;
+  photo_url?: string | null;
 };
 
 type JourneyRow = {
@@ -87,6 +89,8 @@ type Mission = {
   responsibleName: string;
   actionResponsibleName: string;
   origin: "registered" | "suggested";
+  initials: string;
+  photoUrl: string | null;
   dueStatus?: {
     type: "overdue" | "due_today" | "upcoming" | "no_due";
     days?: number;
@@ -268,6 +272,23 @@ function buildIdentityGroups(
   );
 }
 
+function getInitials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (parts.length === 0) {
+    return "MC";
+  }
+
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export default async function CentralPastoralPage({
   searchParams,
 }: CentralPastoralPageProps) {
@@ -306,7 +327,7 @@ export default async function CentralPastoralPage({
   const peopleResult = await supabase
     .from("people")
     .select(
-      "id, full_name, email_normalized, phone_normalized, situation, created_at",
+      "id, full_name, email_normalized, phone_normalized, situation, created_at, photo_url",
     )
     .eq("church_id", context.churchId)
     .neq("situation", "archived")
@@ -343,6 +364,20 @@ export default async function CentralPastoralPage({
   const personIds = people.map(
     (person) => person.id,
   );
+
+  const pathsToSign = Array.from(new Set(people.map(p => p.photo_url).filter((url): url is string => Boolean(url))));
+  const signedUrlsMap = new Map<string, string>();
+
+  if (pathsToSign.length > 0) {
+    const { data: signedUrlsData } = await supabase.storage.from("profile-photos").createSignedUrls(pathsToSign, 3600);
+    if (signedUrlsData) {
+      signedUrlsData.forEach(item => {
+        if (!item.error && item.signedUrl && item.path) {
+           signedUrlsMap.set(item.path, item.signedUrl);
+        }
+      });
+    }
+  }
 
   let journeys: JourneyRow[] = [];
   let milestones: MilestoneRow[] = [];
@@ -921,6 +956,8 @@ export default async function CentralPastoralPage({
               : "A definir",
 
           origin: "registered",
+          initials: getInitials(person?.full_name || step.title),
+          photoUrl: person?.photo_url ? (signedUrlsMap.get(person.photo_url) || null) : null,
           dueStatus,
           filterCategory,
         };
@@ -940,6 +977,8 @@ export default async function CentralPastoralPage({
         responsibleName: "Não definido",
         actionResponsibleName: "A definir",
         origin: "suggested",
+        initials: getInitials(group.canonical.full_name),
+        photoUrl: group.canonical.photo_url ? (signedUrlsMap.get(group.canonical.photo_url) || null) : null,
         dueStatus: { type: "no_due", label: "Sem líder" },
         filterCategory: "unassigned",
       };
@@ -989,6 +1028,8 @@ export default async function CentralPastoralPage({
             "A definir",
 
           origin: "suggested",
+          initials: getInitials(group.canonical.full_name),
+          photoUrl: group.canonical.photo_url ? (signedUrlsMap.get(group.canonical.photo_url) || null) : null,
           dueStatus: { type: "no_due", label: "Sugestão" },
           filterCategory: "no_action",
         };
@@ -1379,8 +1420,15 @@ export default async function CentralPastoralPage({
                     key={`${mission.href}-${mission.title}`}
                     className="grid gap-4 py-5 first:pt-0 last:pb-0 md:grid-cols-[1fr_auto] md:items-center"
                   >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-start gap-4 min-w-0">
+                      <AvatarFallback
+                        photoUrl={mission.photoUrl}
+                        alt={mission.title}
+                        initials={mission.initials}
+                        className="h-12 w-12 rounded-2xl text-base"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
                         <h3 className="font-black text-[#0B1D36]">
                           {mission.title}
                         </h3>
@@ -1429,6 +1477,7 @@ export default async function CentralPastoralPage({
                           {mission.actionResponsibleName}
                         </p>
                       </div>
+                    </div>
                     </div>
 
                     <Button

@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import { LayoutDashboard } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 
@@ -48,7 +48,7 @@ export function Header() {
             className="hidden min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-[#122B4A] transition-colors hover:bg-[#122B4A]/5 sm:inline-flex"
           >
             <LayoutDashboard className="h-4 w-4" />
-            Painel
+            Meu painel
           </Link>
 
           <Link
@@ -64,6 +64,12 @@ export function Header() {
         aria-label="Navegação para celular"
         className="flex gap-1 overflow-x-auto border-t border-[#122B4A]/10 px-4 py-2.5 lg:hidden"
       >
+        <Link
+          href="/painel"
+          className="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-[#122B4A]/65 transition-colors hover:bg-[#122B4A]/5 hover:text-[#122B4A]"
+        >
+          Meu painel
+        </Link>
         {navigation.map((item) => (
           <Link
             key={item.href}
