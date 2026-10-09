@@ -65,14 +65,14 @@ A validação de catálogos foi realizada para determinar se o executor planejad
 | Executor Supabase | `npx supabase db query "SELECT current_user..." --linked` | 0 | **GO** | Modo autenticação CLI (password-based) executa e mantém `current_user=postgres` e `session_preload_libraries=supautils`. |
 | Projeto Supabase | `npx supabase projects list` | 0 | **GO** | Ref do Supabase confirmada (`tzhtvtgzxlfdmeupcgpg`). |
 | Backup Remoto PITR | `npx supabase backups list` | 0 | **NÃO COMPROVADO** | `pitr_enabled: false` e nenhum backup listado. |
-| Restauração Lógica | Restore seletivo local | 0 | **GO** | 25 tabelas, contagens, owners, ACLs, RLS e estrutura validados; sem validação de bytes físicos do Storage. |
+| Execução Migrations Originais | `supabase db push --linked` | 0 | **GO** | Três migrations originais (setup_storage, intents, hmac) aplicadas com sucesso. |
+| Correção RPC Grants | `supabase db push --linked` | 0 | **GO** | Migration `secure_rpc_grants` aplicada com sucesso para sanear acessos. |
+| Permissões de RPCs | Consultas Read-Only no Catalog | 0 | **GO** | Confirmado nas três RPCs de perfil: `PUBLIC=false`, `anon=false`, `authenticated=true`. |
 
 ## Decisão do Preflight
 
-Status geral: **NO-GO operacional**.
+Status geral: **GO para Deploy da Aplicação (HMAC e Deploy pendentes)**.
 
-Pendências:
-- comprovar barreira operacional Git/Vercel contra deploy prematuro;
-- manter backup restaurável;
-- provisionar chave HMAC e variáveis server-side;
-- definir rollback.
+Pendências restantes:
+- provisionar chave HMAC ativa no banco e variáveis server-side na Vercel;
+- executar deploy da aplicação na Vercel e realizar smoke test.

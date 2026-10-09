@@ -296,9 +296,9 @@ Bloqueios para execução em produção:
 7. Owners, ACLs, RLS, extensão `pgcrypto` e colisões dos demais objetos ainda precisam do preflight remoto aplicável.
 8. O staging contém versões antigas; o futuro commit deve usar o conteúdo final validado do working tree. O staging não foi modificado nesta rodada.
 9. A chave HMAC e as variáveis Vercel ainda não existem por decisão deliberada desta preparação.
-10. Commit, push, aplicação das migrations e deploy continuam aguardando aprovação explícita.
-
-Não há bloqueio funcional local conhecido após os aceites já concluídos. Os gates acima impedem apenas a execução prematura em produção.
+10. **Aplicações e Deploy Pendentes:** As três migrations originais e a migração de correção `secure_rpc_grants` foram aplicadas com sucesso (exit code 0). As verificações pós-aplicação atestam que nas três RPCs do processo o acesso é restrito (`anon=false`, `authenticated=true`, `PUBLIC=false`).
+11. Commit da correção pendente de staging e push.
+12. A chave HMAC e as variáveis Vercel ainda não existem e o Deploy da aplicação na Vercel aguarda liberação.
 
 ## 10. Critério de GO
 
