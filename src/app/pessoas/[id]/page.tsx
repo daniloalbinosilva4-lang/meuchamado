@@ -28,6 +28,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import GiftsChart from "@/components/GiftsChart";
 import { CompleteMilestoneButton } from "./CompleteMilestoneButton";
 import { NextStepStatusActions } from "./NextStepStatusActions";
+import { PersonAvatar } from "./PersonAvatar";
 import { ResponsibleLeaderManager } from "./ResponsibleLeaderManager";
 import { NEXT_STEP_TEMPLATES } from "@/lib/next-step-templates";
 
@@ -329,7 +330,7 @@ export default async function PersonJourneyPage({
     await supabase
       .from("people")
       .select(
-        "id, church_id, full_name, email, phone, city, state, situation, created_at",
+        "id, church_id, full_name, email, phone, city, state, situation, created_at, photo_url",
       )
       .eq("id", id)
       .eq("church_id", context.churchId)
@@ -337,6 +338,14 @@ export default async function PersonJourneyPage({
 
   if (personError || !personData) {
     notFound();
+  }
+
+  let signedUrl: string | null = null;
+  if (personData.photo_url) {
+    const { data: signedUrlData } = await supabase.storage
+      .from("profile-photos")
+      .createSignedUrl(personData.photo_url, 3600);
+    signedUrl = signedUrlData?.signedUrl ?? null;
   }
 
   const canManageJourney = [
@@ -915,9 +924,13 @@ export default async function PersonJourneyPage({
         <section className="rounded-[24px] border border-[#122B4A]/10 bg-[#FFFCF7] p-5 sm:px-8 sm:py-6">
           <div className="flex flex-col gap-6 xl:flex-row xl:items-center xl:justify-between">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[20px] bg-[#122B4A] text-xl font-black text-white">
-                {getInitials(personData.full_name)}
-              </div>
+              <PersonAvatar
+                personId={personData.id}
+                fullName={personData.full_name}
+                photoUrl={personData.photo_url}
+                signedUrl={signedUrl}
+                canEdit={canManageJourney}
+              />
 
               <div>
                 <div className="flex flex-wrap items-center gap-3">
