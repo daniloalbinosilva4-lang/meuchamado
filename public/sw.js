@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'meu-chamado-v2';
+﻿const CACHE_NAME = 'meu-chamado-v3';
 const ASSETS_TO_CACHE = [
   '/',
   '/manifest.json',
@@ -30,18 +30,27 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  if (!event.request.url.startsWith(self.location.origin)) {
+  const url = new URL(event.request.url);
+
+  if (url.origin !== self.location.origin || event.request.method !== 'GET') {
     return;
   }
 
-  if (event.request.method !== 'GET') {
-    return;
-  }
+  const isRestricted = url.pathname.startsWith('/api/') ||
+                       url.pathname.startsWith('/painel') ||
+                       url.pathname.startsWith('/central-pastoral') ||
+                       url.pathname.startsWith('/pessoas') ||
+                       url.pathname.startsWith('/admin') ||
+                       url.pathname.startsWith('/_next/data/');
+
+  const isStaticAsset = url.pathname.startsWith('/_next/static/') ||
+                        url.pathname.startsWith('/icons/') ||
+                        url.pathname.match(/\.(png|jpg|jpeg|svg|gif|woff2?|css|js)$/i);
 
   event.respondWith(
     fetch(event.request)
       .then((fetchResponse) => {
-        if (fetchResponse.status === 200) {
+        if (fetchResponse.status === 200 && isStaticAsset && !isRestricted) {
           const responseClone = fetchResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(event.request, responseClone);
@@ -49,12 +58,15 @@ self.addEventListener('fetch', (event) => {
         }
         return fetchResponse;
       })
-      .catch(() => {
+      .catch((err) => {
         return caches.match(event.request).then((response) => {
           if (response) {
             return response;
           }
-          return caches.match('/');
+          if (event.request.mode === 'navigate' && !isRestricted) {
+            return caches.match('/');
+          }
+          throw err;
         });
       })
   );
