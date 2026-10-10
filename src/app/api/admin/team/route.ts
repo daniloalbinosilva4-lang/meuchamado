@@ -432,17 +432,22 @@ export async function POST(
         churchName,
         redirectTo.toString(),
       );
-    } catch (error) {
-      console.error("Erro ao enviar e-mail transacional do convite:", error);
-
-      await admin.rpc("revoke_team_invitation", {
-        input_invitation_id: invitationRow.invitation_id,
-        input_actor_auth_user_id: context.user.id,
-      });
+    } catch {
+      console.error("Erro ao enviar e-mail transacional do convite.");
 
       return NextResponse.json(
-        { message: "Não foi possível enviar o e-mail de convite." },
-        { status: 500 },
+        {
+          message:
+            "O convite foi criado, mas o e-mail não pôde ser enviado. Tente reenviar o convite.",
+          invitationCreated: true,
+          emailSent: false,
+        },
+        {
+          status: 503,
+          headers: {
+            "Cache-Control": "no-store",
+          },
+        },
       );
     }
   }

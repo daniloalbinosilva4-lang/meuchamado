@@ -121,6 +121,34 @@ test("existing users keep their password while new users may define one", async 
   assert.doesNotMatch(adminRoute, /resetPasswordForEmail/);
 });
 
+test("existing-user email failures preserve the invitation and report it accurately", async () => {
+  const route = await source("src/app/api/admin/team/route.ts");
+  const emailFailureBlock = route.match(
+    /if \(!isNewAuthUser\) \{[\s\S]*?\n  \}/,
+  )?.[0] ?? "";
+
+  assert.match(emailFailureBlock, /invitationCreated: true/);
+  assert.match(emailFailureBlock, /emailSent: false/);
+  assert.match(emailFailureBlock, /status: 503/);
+  assert.match(emailFailureBlock, /Cache-Control": "no-store"/);
+  assert.doesNotMatch(emailFailureBlock, /revoke_team_invitation/);
+});
+
+test("retries retain only one open invitation per pending membership", async () => {
+  const migration = await source(
+    "supabase/migrations/202607160003_secure_team_invitations.sql",
+  );
+
+  assert.match(
+    migration,
+    /create unique index church_team_invitations_one_open_per_membership_idx[\s\S]*?where consumed_at is null and revoked_at is null/,
+  );
+  assert.match(
+    migration,
+    /update public\.church_team_invitations invitation[\s\S]*?set revoked_at = now\(\)[\s\S]*?insert into public\.church_team_invitations/,
+  );
+});
+
 test("invite callback consumes the raw invitation token only on the server", async () => {
   const callback = await source("src/app/auth/invite/route.ts");
 

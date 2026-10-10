@@ -1,3 +1,10 @@
+export class TeamInvitationEmailError extends Error {
+  constructor() {
+    super("team invitation email could not be sent");
+    this.name = "TeamInvitationEmailError";
+  }
+}
+
 export async function sendTeamInvitationEmail(
   toEmail: string,
   inviteeName: string,
@@ -8,11 +15,7 @@ export async function sendTeamInvitationEmail(
   const RESEND_FROM_EMAIL = process.env.RESEND_FROM_EMAIL;
 
   if (!RESEND_API_KEY || !RESEND_FROM_EMAIL) {
-    console.warn(
-      "Resend credentials missing. Skipping email send. Invite URL:",
-      inviteUrl,
-    );
-    return;
+    throw new TeamInvitationEmailError();
   }
 
   const subject = `Convite para participar da equipe - ${churchName}`;
@@ -48,22 +51,27 @@ export async function sendTeamInvitationEmail(
     </div>
   `;
 
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from: `Meu Chamado <${RESEND_FROM_EMAIL}>`,
-      to: [toEmail],
-      subject,
-      html,
-    }),
-  });
+  let response: Response;
+
+  try {
+    response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: `Meu Chamado <${RESEND_FROM_EMAIL}>`,
+        to: [toEmail],
+        subject,
+        html,
+      }),
+    });
+  } catch {
+    throw new TeamInvitationEmailError();
+  }
 
   if (!response.ok) {
-    const errorData = await response.text();
-    throw new Error(`Falha ao enviar e-mail transacional: ${errorData}`);
+    throw new TeamInvitationEmailError();
   }
 }
