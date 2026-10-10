@@ -1,18 +1,72 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import {
+  type FormEvent,
+  useEffect,
+  useState,
+} from "react";
 import Link from "next/link";
 import { CheckCircle2, LoaderCircle, Mail } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 
+const LEGACY_PRODUCTION_HOST = "meuchamado.org";
+const CANONICAL_PRODUCTION_ORIGIN =
+  "https://www.meuchamado.org";
+
+function redirectLegacyProductionOrigin(): boolean {
+  if (window.location.hostname !== LEGACY_PRODUCTION_HOST) {
+    return false;
+  }
+
+  window.location.replace(
+    `${CANONICAL_PRODUCTION_ORIGIN}/recuperar-senha`,
+  );
+
+  return true;
+}
+
 export default function RecoverPasswordPage() {
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [completed, setCompleted] = useState(false);
+  const [invalidRecoveryLink, setInvalidRecoveryLink] =
+    useState(false);
+
+  useEffect(() => {
+    const query = new URLSearchParams(
+      window.location.search,
+    );
+    const fragment = new URLSearchParams(
+      window.location.hash.slice(1),
+    );
+    const hasInvalidLink =
+      query.get("erro") === "link-invalido" ||
+      query.has("error") ||
+      fragment.has("error");
+
+    if (!hasInvalidLink) return;
+
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname,
+    );
+
+    const timer = window.setTimeout(() => {
+      setInvalidRecoveryLink(true);
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (redirectLegacyProductionOrigin()) {
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -39,6 +93,15 @@ export default function RecoverPasswordPage() {
         <p className="mt-4 leading-7 text-[#122B4A]/65">
           Informe seu e-mail. Por segurança, a resposta será a mesma exista ou não uma conta.
         </p>
+
+        {invalidRecoveryLink && (
+          <div
+            role="alert"
+            className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700"
+          >
+            Este link de recuperação é inválido, expirou ou já foi usado. Solicite um novo link abaixo.
+          </div>
+        )}
 
         {completed ? (
           <div className="mt-7 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-900">

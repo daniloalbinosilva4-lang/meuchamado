@@ -13,6 +13,22 @@ const passwordRecoveryRoutes = new Set([
   "/redefinir-senha",
 ]);
 
+const LEGACY_PRODUCTION_HOST = "meuchamado.org";
+const CANONICAL_PRODUCTION_HOST =
+  "www.meuchamado.org";
+
+function getRequestHost(request: NextRequest): string {
+  return (
+    request.headers
+      .get("x-forwarded-host")
+      ?.split(",")[0]
+      ?.trim()
+      .toLowerCase()
+      .split(":")[0] ??
+    request.nextUrl.hostname.toLowerCase()
+  );
+}
+
 function isProtectedRoute(pathname: string): boolean {
   return protectedRoutePrefixes.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`),
@@ -29,6 +45,20 @@ function copyResponseCookies(
 }
 
 export async function proxy(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+
+  if (
+    passwordRecoveryRoutes.has(pathname) &&
+    getRequestHost(request) === LEGACY_PRODUCTION_HOST
+  ) {
+    const canonicalUrl = request.nextUrl.clone();
+
+    canonicalUrl.protocol = "https:";
+    canonicalUrl.hostname = CANONICAL_PRODUCTION_HOST;
+
+    return NextResponse.redirect(canonicalUrl, 308);
+  }
+
   let supabaseResponse = NextResponse.next({
     request,
   });
@@ -71,8 +101,6 @@ export async function proxy(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  const pathname = request.nextUrl.pathname;
 
   if (passwordRecoveryRoutes.has(pathname)) {
     supabaseResponse.headers.set(

@@ -73,8 +73,9 @@ test("recovery credentials are consumed only by a server route", async () => {
 });
 
 test("invalid, expired or non-recovery credentials fail cleanly", async () => {
-  const [route, helper] = await Promise.all([
+  const [route, requestPage, helper] = await Promise.all([
     source("src/app/auth/recovery/route.ts"),
+    source("src/app/recuperar-senha/page.tsx"),
     source(
       "src/lib/auth/password-recovery.ts",
     ),
@@ -86,10 +87,13 @@ test("invalid, expired or non-recovery credentials fail cleanly", async () => {
   );
   assert.match(route, /return rejectRecovery\(\)/);
   assert.match(route, /"\/recuperar-senha"/);
-  assert.doesNotMatch(
+  assert.match(
     route,
-    /searchParams\.set|redirectTo|nextPath/,
+    /destination\.searchParams\.set\([\s\S]*?"erro"[\s\S]*?"link-invalido"/,
   );
+  assert.match(requestPage, /window\.location\.hash/);
+  assert.match(requestPage, /Solicite um novo link abaixo/);
+  assert.match(requestPage, /window\.history\.replaceState/);
   assert.match(
     helper,
     /RECOVERY_REQUEST_MAX_AGE_MS/,
@@ -99,6 +103,32 @@ test("invalid, expired or non-recovery credentials fail cleanly", async () => {
     /age <= RECOVERY_REQUEST_MAX_AGE_MS/,
   );
   assert.match(helper, /timingSafeEqual/);
+});
+
+test("password recovery uses the canonical public host before PKCE starts", async () => {
+  const [requestRoute, requestPage, proxy] = await Promise.all([
+    source("src/app/api/auth/recover-password/route.ts"),
+    source("src/app/recuperar-senha/page.tsx"),
+    source("src/proxy.ts"),
+  ]);
+
+  assert.match(
+    requestRoute,
+    /CANONICAL_PRODUCTION_ORIGIN[\s\S]*?https:\/\/www\.meuchamado\.org/,
+  );
+  assert.match(requestRoute, /getRecoveryRedirectUrl/);
+  assert.match(requestRoute, /x-forwarded-host/);
+  assert.match(requestRoute, /: request\.nextUrl\.origin/);
+  assert.match(requestPage, /LEGACY_PRODUCTION_HOST = "meuchamado\.org"/);
+  assert.match(requestPage, /window\.location\.replace/);
+  assert.match(
+    requestPage,
+    /async function handleSubmit[\s\S]*?if \(redirectLegacyProductionOrigin\(\)\)[\s\S]*?return;[\s\S]*?await fetch/,
+  );
+  assert.match(proxy, /LEGACY_PRODUCTION_HOST = "meuchamado\.org"/);
+  assert.match(proxy, /CANONICAL_PRODUCTION_HOST[\s\S]*?www\.meuchamado\.org/);
+  assert.match(proxy, /passwordRecoveryRoutes\.has\(pathname\)/);
+  assert.match(proxy, /NextResponse\.redirect\(canonicalUrl, 308\)/);
 });
 
 test("password update requires a short server-only recovery marker", async () => {
@@ -199,22 +229,20 @@ test("external redirects are blocked and callback parameters are stripped", asyn
     requestRoute,
     /if \(!origin\) return false/,
   );
-  assert.match(
-    requestRoute,
-    /new URL\("\/auth\/recovery", request\.nextUrl\.origin\)/,
-  );
+  assert.match(requestRoute, /getRecoveryRedirectUrl\(request\)/);
   assert.doesNotMatch(
     requestRoute,
     /body\.(?:redirect|next|return)/,
   );
   assert.match(
     callback,
-    /new URL\(pathname, request\.nextUrl\.origin\)/,
+    /const destination = new URL\([\s\S]*?pathname,[\s\S]*?request\.nextUrl\.origin/,
   );
-  assert.doesNotMatch(
+  assert.match(
     callback,
-    /destination\.searchParams/,
+    /destination\.searchParams\.set\([\s\S]*?"erro"[\s\S]*?"link-invalido"/,
   );
+  assert.doesNotMatch(callback, /query\.get\("error/);
 });
 
 test("sensitive responses are no-store and no-referrer", async () => {
@@ -274,10 +302,9 @@ test("the invitation flow remains distinct and operational", async () => {
       ),
     ]);
 
-  assert.match(
-    inviteRoute,
-    /validate_team_invitation/,
-  );
+  assert.match(inviteRoute, /TEAM_INVITATION_COOKIE/);
+  assert.match(inviteRoute, /isValidTeamInvitationToken/);
+  assert.match(acceptRoute, /get_team_invitation_state/);
   assert.match(
     acceptRoute,
     /accept_team_invitation/,

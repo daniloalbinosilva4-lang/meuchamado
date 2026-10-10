@@ -34,10 +34,23 @@ function applyPrivateHeaders(
 function cleanRedirect(
   request: NextRequest,
   pathname: string,
+  invalidLink = false,
 ): NextResponse {
+  const destination = new URL(
+    pathname,
+    request.nextUrl.origin,
+  );
+
+  if (invalidLink) {
+    destination.searchParams.set(
+      "erro",
+      "link-invalido",
+    );
+  }
+
   return applyPrivateHeaders(
     NextResponse.redirect(
-      new URL(pathname, request.nextUrl.origin),
+      destination,
       303,
     ),
   );
@@ -74,6 +87,7 @@ export async function GET(request: NextRequest) {
       cleanRedirect(
         request,
         "/recuperar-senha",
+        true,
       ),
     );
   }

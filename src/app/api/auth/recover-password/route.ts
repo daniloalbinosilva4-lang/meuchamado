@@ -3,6 +3,9 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
+const CANONICAL_PRODUCTION_ORIGIN =
+  "https://www.meuchamado.org";
+
 type RecoverPasswordBody = {
   email?: unknown;
 };
@@ -39,6 +42,25 @@ function genericResponse() {
   );
 }
 
+function getRecoveryRedirectUrl(
+  request: NextRequest,
+): URL {
+  const forwardedHost = request.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase()
+    .split(":")[0];
+
+  const origin =
+    forwardedHost === "meuchamado.org" ||
+    forwardedHost === "www.meuchamado.org"
+      ? CANONICAL_PRODUCTION_ORIGIN
+      : request.nextUrl.origin;
+
+  return new URL("/auth/recovery", origin);
+}
+
 export async function POST(request: NextRequest) {
   if (!isSameOrigin(request)) {
     return genericResponse();
@@ -60,7 +82,7 @@ export async function POST(request: NextRequest) {
     return genericResponse();
   }
 
-  const redirectUrl = new URL("/auth/recovery", request.nextUrl.origin);
+  const redirectUrl = getRecoveryRedirectUrl(request);
   const supabase = await createServerSupabaseClient();
 
   await supabase.auth.resetPasswordForEmail(email, {
