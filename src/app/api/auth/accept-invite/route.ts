@@ -18,7 +18,9 @@ type AcceptInviteBody = {
 
 function isSameOrigin(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const host =
+    request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ??
+    request.headers.get("host");
 
   if (!origin) return true;
   if (!host) return false;
@@ -65,7 +67,12 @@ function isDefinitiveInvitationError(
 }
 
 export async function POST(request: NextRequest) {
-  if (!isSameOrigin(request)) return genericFailure(403);
+  if (!isSameOrigin(request)) {
+    console.error(
+      "[accept-invite] diagnostic_stage: invalid_origin (origem inválida)",
+    );
+    return genericFailure(403);
+  }
 
   let body: AcceptInviteBody;
 
@@ -86,6 +93,9 @@ export async function POST(request: NextRequest) {
   const invitationToken = cookieStore.get(TEAM_INVITATION_COOKIE)?.value ?? "";
 
   if (!isValidTeamInvitationToken(invitationToken)) {
+    console.error(
+      "[accept-invite] diagnostic_stage: missing_or_invalid_cookie (cookie ausente/inválido)",
+    );
     return genericFailure(400, true);
   }
 
@@ -101,6 +111,12 @@ export async function POST(request: NextRequest) {
     });
 
     if (otpError) {
+      console.error(
+        "[accept-invite] diagnostic_stage: missing_session (sessão ausente)",
+        {
+          code: otpError.code,
+        },
+      );
       return genericFailure(401, true);
     }
   }
@@ -110,7 +126,15 @@ export async function POST(request: NextRequest) {
     error: userError,
   } = await supabase.auth.getUser();
 
-  if (userError || !user) return genericFailure(401, true);
+  if (userError || !user) {
+    console.error(
+      "[accept-invite] diagnostic_stage: missing_session (sessão ausente)",
+      {
+        code: userError?.code,
+      },
+    );
+    return genericFailure(401, true);
+  }
 
   const admin = createAdminSupabaseClient();
   const tokenDigest = digestTeamInvitationToken(invitationToken);
@@ -124,8 +148,21 @@ export async function POST(request: NextRequest) {
     ? invitationState[0]
     : invitationState;
 
-  if (stateError) return genericFailure(503);
-  if (!state) return genericFailure(400, true);
+  if (stateError) {
+    console.error(
+      "[accept-invite] diagnostic_stage: rpc_failure (falha da RPC)",
+      {
+        code: stateError.code,
+      },
+    );
+    return genericFailure(503);
+  }
+  if (!state) {
+    console.error(
+      "[accept-invite] diagnostic_stage: rpc_failure (falha da RPC - convite inexistente ou revogado)",
+    );
+    return genericFailure(400, true);
+  }
 
   if (state.requires_password) {
     if (password.length < 8) return genericFailure();
@@ -150,6 +187,12 @@ export async function POST(request: NextRequest) {
   const accepted = Array.isArray(acceptedRows) ? acceptedRows[0] : acceptedRows;
 
   if (acceptError) {
+    console.error(
+      "[accept-invite] diagnostic_stage: rpc_failure (falha da RPC)",
+      {
+        code: acceptError.code,
+      },
+    );
     return genericFailure(
       isDefinitiveInvitationError(acceptError) ? 400 : 503,
       isDefinitiveInvitationError(acceptError),
@@ -157,6 +200,9 @@ export async function POST(request: NextRequest) {
   }
 
   if (!accepted?.accepted_membership_id) {
+    console.error(
+      "[accept-invite] diagnostic_stage: rpc_failure (falha da RPC - sem membership aceita)",
+    );
     return genericFailure(400, true);
   }
 

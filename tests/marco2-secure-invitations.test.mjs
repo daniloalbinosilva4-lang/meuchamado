@@ -17,7 +17,10 @@ test("admin resolves tenant context and creates a membership-bound invitation", 
   assert.match(route, /prepare_team_invitation/);
   assert.match(route, /input_actor_membership_id: context\.membership\.id/);
   assert.match(route, /input_actor_auth_user_id: context\.user\.id/);
-  assert.match(route, /new URL\("\/auth\/invite", request\.nextUrl\.origin\)/);
+  assert.match(
+    route,
+    /new URL\(\s*"\/auth\/invite",\s*getInvitationRedirectOrigin\(request\),?\s*\)/,
+  );
   assert.doesNotMatch(route, /searchParams\.set\("next"/);
   assert.doesNotMatch(route, /churchId\s*=\s*body\./);
   assert.doesNotMatch(route, /resetPasswordForEmail/);
@@ -92,9 +95,15 @@ test("definitive invitation failures clear the hardened cookie", async () => {
 
   assert.match(route, /function clearInvitationCookie/);
   assert.match(route, /\.\.\.getTeamInvitationCookieOptions\(\)[\s\S]*?maxAge: 0/);
-  assert.match(route, /userError \|\| !user\) return genericFailure\(401, true\)/);
+  assert.match(
+    route,
+    /userError \|\| !user\)[\s\S]*?return genericFailure\(401, true\)/,
+  );
   assert.match(route, /!isValidTeamInvitationToken\(invitationToken\)[\s\S]*?genericFailure\(400, true\)/);
-  assert.match(route, /if \(!state\) return genericFailure\(400, true\)/);
+  assert.match(
+    route,
+    /if \(!state\)[\s\S]*?return genericFailure\(400, true\)/,
+  );
   assert.match(route, /error\?\.code === "P0001"/);
   assert.match(route, /!accepted\?\.accepted_membership_id[\s\S]*?genericFailure\(400, true\)/);
   assert.match(route, /return clearInvitationCookie\(response\)/);
@@ -111,7 +120,10 @@ test("correctable and transient failures preserve the invitation cookie", async 
   assert.match(route, /displayName\.length < 3\) return genericFailure\(\)/);
   assert.match(route, /password\.length < 8\) return genericFailure\(\)/);
   assert.match(route, /if \(passwordError\) return genericFailure\(\)/);
-  assert.match(route, /if \(stateError\) return genericFailure\(503\)/);
+  assert.match(
+    route,
+    /if \(stateError\)[\s\S]*?return genericFailure\(503\)/,
+  );
   assert.match(
     route,
     /isDefinitiveInvitationError\(acceptError\) \? 400 : 503[\s\S]*?isDefinitiveInvitationError\(acceptError\)/,
@@ -296,4 +308,168 @@ test("service role secret and raw tokens cannot enter client components", async 
     assert.doesNotMatch(contents, /createAdminSupabaseClient/);
     assert.doesNotMatch(contents, /console\.(?:log|error|warn)/);
   }
+});
+
+test("usuário autenticado com outra igreja retorna ao convite", async () => {
+  const [proxy, page] = await Promise.all([
+    source("src/proxy.ts"),
+    source("src/app/entrar/page.tsx"),
+  ]);
+
+  assert.match(
+    proxy,
+    /const rawRedirectTo = request\.nextUrl\.searchParams\.get\("redirectTo"\)/,
+  );
+  assert.match(
+    proxy,
+    /const safeInviteRedirect = getSafeInternalInviteRedirect\(rawRedirectTo\)/,
+  );
+  assert.match(
+    proxy,
+    /if \(safeInviteRedirect\) \{[\s\S]*?destinationUrl\.pathname = parsedRedirect\.pathname[\s\S]*?destinationUrl\.search = parsedRedirect\.search/,
+  );
+  assert.match(
+    proxy,
+    /\} else \{[\s\S]*?destinationUrl\.pathname = hasPlatformAccess/,
+  );
+
+  assert.match(
+    page,
+    /const redirectTo = getSafeRedirect\(parameters\.redirectTo\)/,
+  );
+  assert.match(page, /<LoginForm redirectTo=\{redirectTo\} \/>/);
+});
+
+test("destinos externos são rejeitados", async () => {
+  const [proxy, page] = await Promise.all([
+    source("src/proxy.ts"),
+    source("src/app/entrar/page.tsx"),
+  ]);
+
+  for (const content of [proxy, page]) {
+    assert.match(content, /trimmed\.startsWith\("\/\/"\)/);
+    assert.match(content, /trimmed\.startsWith\("\/\\\\"\)/);
+    assert.match(content, /trimmed\.includes\(":\/\/"\)/);
+    assert.match(content, /parsed\.origin !== "http:\/\/localhost"/);
+  }
+
+  assert.match(proxy, /parsed\.pathname !== "\/aceitar-convite"/);
+  assert.match(page, /parsed\.pathname === "\/entrar"/);
+});
+
+test("teste comportamental da validação de redirectTo", async () => {
+  const pageSource = await source("src/app/entrar/page.tsx");
+  const fnMatch = pageSource.match(/function getSafeRedirect\([\s\S]*?\n\}/);
+  assert.ok(fnMatch, "getSafeRedirect deve estar definida em src/app/entrar/page.tsx");
+  const cleanCode = fnMatch[0]
+    .replace(/:\s*string\s*\|\s*string\[\]\s*\|\s*undefined/, "")
+    .replace(/:\s*string/, "");
+  const getSafeRedirect = new Function("return " + cleanCode)();
+
+  // Rotas internas dinâmicas legítimas do produto são preservadas
+  assert.equal(
+    getSafeRedirect("/pessoas/7d9e8f12-34ab-56cd-78ef-1234567890ab"),
+    "/pessoas/7d9e8f12-34ab-56cd-78ef-1234567890ab",
+  );
+  assert.equal(
+    getSafeRedirect("/pessoas/123/proximo-passo"),
+    "/pessoas/123/proximo-passo",
+  );
+  assert.equal(
+    getSafeRedirect("/pessoas?search=joao&status=ativo"),
+    "/pessoas?search=joao&status=ativo",
+  );
+  assert.equal(
+    getSafeRedirect("/central-pastoral?tab=missoes"),
+    "/central-pastoral?tab=missoes",
+  );
+  assert.equal(getSafeRedirect("/aceitar-convite"), "/aceitar-convite");
+  assert.equal(
+    getSafeRedirect("/aceitar-convite?token=abc"),
+    "/aceitar-convite?token=abc",
+  );
+  assert.equal(getSafeRedirect("/admin/equipe"), "/admin/equipe");
+  assert.equal(getSafeRedirect("/ministerios/louvor"), "/ministerios/louvor");
+  assert.equal(getSafeRedirect(["/pessoas/999"]), "/pessoas/999");
+
+  // Destinos externos maliciosos, protocol-relative, barras invertidas e esquemas são rejeitados
+  assert.equal(getSafeRedirect("https://evil.com"), "/central-pastoral");
+  assert.equal(getSafeRedirect("http://evil.com"), "/central-pastoral");
+  assert.equal(getSafeRedirect("//evil.com"), "/central-pastoral");
+  assert.equal(
+    getSafeRedirect("//evil.com/pessoas/123"),
+    "/central-pastoral",
+  );
+  assert.equal(getSafeRedirect("///evil.com"), "/central-pastoral");
+  assert.equal(getSafeRedirect("/\\evil.com"), "/central-pastoral");
+  assert.equal(getSafeRedirect("\\evil.com"), "/central-pastoral");
+  assert.equal(getSafeRedirect("/evil.com\\path"), "/central-pastoral");
+  assert.equal(getSafeRedirect("javascript:alert(1)"), "/central-pastoral");
+  assert.equal(
+    getSafeRedirect("data:text/html,<script>alert(1)</script>"),
+    "/central-pastoral",
+  );
+  assert.equal(
+    getSafeRedirect("http://localhost:3000/pessoas/123"),
+    "/central-pastoral",
+  );
+  assert.equal(getSafeRedirect(["https://evil.com"]), "/central-pastoral");
+  assert.equal(getSafeRedirect(""), "/central-pastoral");
+  assert.equal(getSafeRedirect("   "), "/central-pastoral");
+  assert.equal(getSafeRedirect(null), "/central-pastoral");
+  assert.equal(getSafeRedirect(undefined), "/central-pastoral");
+  assert.equal(getSafeRedirect("/entrar"), "/central-pastoral");
+});
+
+test("normalização ocorre antes da gravação do cookie", async () => {
+  const [proxy, adminRoute] = await Promise.all([
+    source("src/proxy.ts"),
+    source("src/app/api/admin/team/route.ts"),
+  ]);
+
+  assert.match(
+    proxy,
+    /const inviteEntryRoutes = new Set\(\[\s*"\/auth\/invite",\s*"\/aceitar-convite",?\s*\]\)/,
+  );
+  assert.match(
+    proxy,
+    /isInviteEntryRoute =\s*request\.method === "GET" &&\s*inviteEntryRoutes\.has\(pathname\)/,
+  );
+  assert.match(proxy, /getRequestHost\(request\) === LEGACY_PRODUCTION_HOST/);
+  assert.match(proxy, /canonicalUrl\.hostname = CANONICAL_PRODUCTION_HOST/);
+  assert.match(proxy, /NextResponse\.redirect\(canonicalUrl, 308\)/);
+
+  const proxyBody = proxy.slice(proxy.indexOf("export async function proxy"));
+  const redirectIndex = proxyBody.indexOf(
+    "NextResponse.redirect(canonicalUrl, 308)",
+  );
+  const createClientIndex = proxyBody.indexOf("createServerClient");
+  assert.ok(redirectIndex > 0 && redirectIndex < createClientIndex);
+
+  assert.match(
+    adminRoute,
+    /const CANONICAL_PRODUCTION_ORIGIN = "https:\/\/www\.meuchamado\.org"/,
+  );
+  assert.match(adminRoute, /function getInvitationRedirectOrigin/);
+  assert.match(adminRoute, /PRODUCTION_HOSTNAMES\.has\(host\)/);
+  assert.match(adminRoute, /return request\.nextUrl\.origin/);
+
+  assert.doesNotMatch(proxy, /POST[\s\S]*?NextResponse\.redirect/);
+});
+
+test("conta errada continua impedida de aceitar", async () => {
+  const acceptRoute = await source("src/app/api/auth/accept-invite/route.ts");
+
+  assert.match(acceptRoute, /input_auth_user_id: user\.id/);
+  assert.match(acceptRoute, /accept_team_invitation/);
+
+  assert.match(acceptRoute, /diagnostic_stage: invalid_origin/);
+  assert.match(acceptRoute, /diagnostic_stage: missing_or_invalid_cookie/);
+  assert.match(acceptRoute, /diagnostic_stage: missing_session/);
+  assert.match(acceptRoute, /diagnostic_stage: rpc_failure/);
+
+  assert.doesNotMatch(acceptRoute, /console\.error\([^)]*user\.email/);
+  assert.doesNotMatch(acceptRoute, /console\.error\([^)]*invitationToken/);
+  assert.doesNotMatch(acceptRoute, /console\.error\([^)]*request\.url/);
+  assert.doesNotMatch(acceptRoute, /console\.error\([^)]*cookieStore/);
 });

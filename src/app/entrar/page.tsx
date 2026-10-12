@@ -10,15 +10,40 @@ type SignInPageProps = {
 };
 
 function getSafeRedirect(value: string | string[] | undefined): string {
-  if (
-    typeof value === "string" &&
-    value.startsWith("/") &&
-    !value.startsWith("//")
-  ) {
-    return value;
+  const candidate = Array.isArray(value) ? value[0] : value;
+  if (typeof candidate !== "string") {
+    return "/central-pastoral";
   }
 
-  return "/central-pastoral";
+  const trimmed = candidate.trim();
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/\\") ||
+    trimmed.includes("\\") ||
+    trimmed.includes("://")
+  ) {
+    return "/central-pastoral";
+  }
+
+  try {
+    const parsed = new URL(trimmed, "http://localhost");
+    if (parsed.origin !== "http://localhost") {
+      return "/central-pastoral";
+    }
+
+    if (
+      !parsed.pathname.startsWith("/") ||
+      parsed.pathname.startsWith("//") ||
+      parsed.pathname === "/entrar"
+    ) {
+      return "/central-pastoral";
+    }
+
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return "/central-pastoral";
+  }
 }
 
 export default async function SignInPage({

@@ -95,6 +95,25 @@ function isSameOrigin(
   }
 }
 
+const CANONICAL_PRODUCTION_ORIGIN = "https://www.meuchamado.org";
+const PRODUCTION_HOSTNAMES = new Set(["meuchamado.org", "www.meuchamado.org"]);
+
+function getInvitationRedirectOrigin(request: NextRequest): string {
+  const forwardedHost = request.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim()
+    ?.toLowerCase()
+    ?.split(":")[0];
+  const host = forwardedHost || request.nextUrl.hostname.toLowerCase();
+
+  if (PRODUCTION_HOSTNAMES.has(host)) {
+    return CANONICAL_PRODUCTION_ORIGIN;
+  }
+
+  return request.nextUrl.origin;
+}
+
 async function getManagementContext() {
   const supabase =
     await createServerSupabaseClient();
@@ -310,7 +329,10 @@ export async function POST(
   const expiresAt = new Date(
     Date.now() + TEAM_INVITATION_EXPIRES_HOURS * 60 * 60 * 1000,
   ).toISOString();
-  const redirectTo = new URL("/auth/invite", request.nextUrl.origin);
+  const redirectTo = new URL(
+    "/auth/invite",
+    getInvitationRedirectOrigin(request),
+  );
 
   redirectTo.searchParams.set("invitation_token", invitationToken);
 

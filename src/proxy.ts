@@ -13,9 +13,43 @@ const passwordRecoveryRoutes = new Set([
   "/redefinir-senha",
 ]);
 
+const inviteEntryRoutes = new Set([
+  "/auth/invite",
+  "/aceitar-convite",
+]);
+
 const LEGACY_PRODUCTION_HOST = "meuchamado.org";
 const CANONICAL_PRODUCTION_HOST =
   "www.meuchamado.org";
+
+function getSafeInternalInviteRedirect(rawUrl: string | null): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/\\") ||
+    trimmed.includes("://")
+  ) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(trimmed, "http://localhost");
+    if (parsed.origin !== "http://localhost") {
+      return null;
+    }
+
+    if (parsed.pathname !== "/aceitar-convite") {
+      return null;
+    }
+
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return null;
+  }
+}
 
 function getRequestHost(request: NextRequest): string {
   return (
@@ -47,8 +81,12 @@ function copyResponseCookies(
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
+  const isInviteEntryRoute =
+    request.method === "GET" &&
+    inviteEntryRoutes.has(pathname);
+
   if (
-    passwordRecoveryRoutes.has(pathname) &&
+    (passwordRecoveryRoutes.has(pathname) || isInviteEntryRoute) &&
     getRequestHost(request) === LEGACY_PRODUCTION_HOST
   ) {
     const canonicalUrl = request.nextUrl.clone();
@@ -170,13 +208,21 @@ export async function proxy(request: NextRequest) {
     membershipSelection.ok;
 
   if (pathname === "/entrar") {
+    const rawRedirectTo = request.nextUrl.searchParams.get("redirectTo");
+    const safeInviteRedirect = getSafeInternalInviteRedirect(rawRedirectTo);
+
     const destinationUrl = request.nextUrl.clone();
 
-    destinationUrl.pathname = hasPlatformAccess
-      ? "/central-pastoral"
-      : "/acesso-negado";
-
-    destinationUrl.search = "";
+    if (safeInviteRedirect) {
+      const parsedRedirect = new URL(safeInviteRedirect, "http://localhost");
+      destinationUrl.pathname = parsedRedirect.pathname;
+      destinationUrl.search = parsedRedirect.search;
+    } else {
+      destinationUrl.pathname = hasPlatformAccess
+        ? "/central-pastoral"
+        : "/acesso-negado";
+      destinationUrl.search = "";
+    }
 
     const redirectResponse = NextResponse.redirect(destinationUrl);
 
@@ -224,6 +270,8 @@ export const config = {
     "/acesso-negado",
     "/recuperar-senha",
     "/redefinir-senha",
+    "/auth/invite",
+    "/aceitar-convite",
     "/admin/:path*",
     "/central-pastoral/:path*",
     "/pessoas/:path*",
