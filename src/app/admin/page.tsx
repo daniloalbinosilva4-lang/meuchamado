@@ -60,6 +60,35 @@ function getMetadataText(
     : "";
 }
 
+const AUTH_FETCH_CONCURRENCY = 5;
+
+async function fetchTeamAuthEmails(
+  teamAdmin: ReturnType<typeof createAdminSupabaseClient>,
+  userIds: string[],
+): Promise<Map<string, string>> {
+  const emailMap = new Map<string, string>();
+  if (userIds.length === 0) return emailMap;
+
+  for (let i = 0; i < userIds.length; i += AUTH_FETCH_CONCURRENCY) {
+    const batch = userIds.slice(i, i + AUTH_FETCH_CONCURRENCY);
+    await Promise.all(
+      batch.map(async (id) => {
+        try {
+          const { data, error } =
+            await teamAdmin.auth.admin.getUserById(id);
+          if (!error && data?.user?.email) {
+            emailMap.set(id, data.user.email);
+          }
+        } catch {
+          // Fallback silencioso preservado
+        }
+      }),
+    );
+  }
+
+  return emailMap;
+}
+
 export default async function AdminPage() {
   const supabase =
     await createServerSupabaseClient();
@@ -208,6 +237,7 @@ export default async function AdminPage() {
   const [
     peopleResult,
     profilesResult,
+    authEmailByUserId,
   ] = await Promise.all([
     personIds.length > 0
       ? supabase
@@ -236,6 +266,8 @@ export default async function AdminPage() {
           data: [],
           error: null,
         }),
+
+    fetchTeamAuthEmails(teamAdmin, authUserIds),
   ]);
 
   const peopleById = new Map(
@@ -282,6 +314,10 @@ export default async function AdminPage() {
           "invited_email",
         );
 
+      const authEmail = authEmailByUserId.get(
+        membership.auth_user_id,
+      );
+
       return {
         membershipId: membership.id,
         authUserId:
@@ -295,6 +331,7 @@ export default async function AdminPage() {
           "Usuário sem nome",
 
         email:
+          authEmail ||
           person?.email ||
           invitedEmail ||
           "E-mail não disponível",

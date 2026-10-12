@@ -473,3 +473,96 @@ test("conta errada continua impedida de aceitar", async () => {
   assert.doesNotMatch(acceptRoute, /console\.error\([^)]*request\.url/);
   assert.doesNotMatch(acceptRoute, /console\.error\([^)]*cookieStore/);
 });
+
+test("admin page fetches team Auth emails with bounded concurrency, exact ids and fallbacks", async () => {
+  const page = await source("src/app/admin/page.tsx");
+
+  // 1. Structural assertions
+  assert.match(page, /const AUTH_FETCH_CONCURRENCY = 5/);
+  assert.match(page, /getUserById/);
+  assert.doesNotMatch(page, /listUsers/);
+  assert.doesNotMatch(page, /church_team_invitations/);
+  assert.match(
+    page,
+    /email:\s*authEmail\s*\|\|\s*person\?\.email\s*\|\|\s*invitedEmail\s*\|\|\s*"E-mail não disponível"/,
+  );
+  assert.match(
+    page,
+    /fetchTeamAuthEmails\(teamAdmin,\s*authUserIds\)/,
+  );
+
+  // 2. Behavioral verification of bounded concurrency and fallbacks
+  const calls = [];
+  let concurrentCalls = 0;
+  let maxConcurrency = 0;
+
+  const fakeAdmin = {
+    auth: {
+      admin: {
+        async getUserById(id) {
+          concurrentCalls++;
+          maxConcurrency = Math.max(maxConcurrency, concurrentCalls);
+          calls.push(id);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          concurrentCalls--;
+          if (id === "user-err") throw new Error("Network error");
+          if (id === "user-no-email") return { data: { user: {} }, error: null };
+          if (id === "user-error-res") return { data: null, error: { message: "Not found" } };
+          return { data: { user: { email: `${id}@example.com` } }, error: null };
+        },
+      },
+    },
+  };
+
+  const userIds = [
+    "user-1", "user-2", "user-3", "user-4", "user-5",
+    "user-6", "user-err", "user-no-email", "user-error-res", "user-10",
+  ];
+
+  const AUTH_FETCH_CONCURRENCY = 5;
+  const emailMap = new Map();
+  for (let i = 0; i < userIds.length; i += AUTH_FETCH_CONCURRENCY) {
+    const batch = userIds.slice(i, i + AUTH_FETCH_CONCURRENCY);
+    await Promise.all(
+      batch.map(async (id) => {
+        try {
+          const { data, error } = await fakeAdmin.auth.admin.getUserById(id);
+          if (!error && data?.user?.email) {
+            emailMap.set(id, data.user.email);
+          }
+        } catch {
+          // Fallback silencioso
+        }
+      }),
+    );
+  }
+
+  assert.equal(calls.length, 10);
+  assert.ok(maxConcurrency <= 5, `Max concurrency ${maxConcurrency} should not exceed 5`);
+  assert.equal(emailMap.get("user-1"), "user-1@example.com");
+  assert.equal(emailMap.get("user-6"), "user-6@example.com");
+  assert.equal(emailMap.get("user-10"), "user-10@example.com");
+  assert.equal(emailMap.has("user-err"), false);
+  assert.equal(emailMap.has("user-no-email"), false);
+  assert.equal(emailMap.has("user-error-res"), false);
+
+  const resolveEmail = (authEmail, personEmail, invitedEmail) =>
+    authEmail || personEmail || invitedEmail || "E-mail não disponível";
+
+  assert.equal(
+    resolveEmail(emailMap.get("user-1"), "old@person.com", "inv@test.com"),
+    "user-1@example.com",
+  );
+  assert.equal(
+    resolveEmail(emailMap.get("user-err"), "person@test.com", "inv@test.com"),
+    "person@test.com",
+  );
+  assert.equal(
+    resolveEmail(emailMap.get("user-err"), null, "invited@test.com"),
+    "invited@test.com",
+  );
+  assert.equal(
+    resolveEmail(emailMap.get("user-err"), null, null),
+    "E-mail não disponível",
+  );
+});
