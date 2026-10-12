@@ -11,6 +11,7 @@ import {
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { TeamManagement } from "./TeamManagement";
 
@@ -124,6 +125,7 @@ export default async function AdminPage() {
   }
 
   const { context } = contextResult;
+  const teamAdmin = createAdminSupabaseClient();
 
   const [
     churchResult,
@@ -138,7 +140,7 @@ export default async function AdminPage() {
       )
       .maybeSingle(),
 
-    supabase
+    teamAdmin
       .from("church_memberships")
       .select(
         "id, auth_user_id, person_id, role, status, is_primary, invited_at, accepted_at, suspended_at, metadata, created_at",

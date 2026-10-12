@@ -385,6 +385,32 @@ export async function POST(
     requiresPassword = false;
   }
 
+  if (!isNewAuthUser) {
+    const {
+      data: existingMembership,
+      error: existingMembershipError,
+    } = await admin
+      .from("church_memberships")
+      .select("accepted_at")
+      .eq("church_id", context.membership.church_id)
+      .eq("auth_user_id", authUserId)
+      .maybeSingle();
+
+    if (existingMembershipError) {
+      console.error("Erro ao verificar acesso existente da equipe.");
+    } else if (existingMembership?.accepted_at) {
+      return NextResponse.json(
+        {
+          message:
+            "Esta conta já possui acesso aceito nesta igreja. Gerencie o acesso cadastrado.",
+        },
+        {
+          status: 409,
+        },
+      );
+    }
+  }
+
   const { data: invitationRows, error: invitationCreateError } =
     await admin.rpc("prepare_team_invitation", {
       input_actor_membership_id: context.membership.id,

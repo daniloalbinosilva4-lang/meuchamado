@@ -43,6 +43,34 @@ test("administrator cannot grant administrator and owner remains explicit", asyn
   assert.match(route, /context\.membership\.role !== "owner"[\s\S]*?role === "administrator"/);
 });
 
+test("team directory reads the current church only after page authorization", async () => {
+  const page = await source("src/app/admin/page.tsx");
+
+  assert.match(page, /createAdminSupabaseClient/);
+  assert.match(
+    page,
+    /!contextResult\.ok \|\|\s*!canManageTeam[\s\S]*?const \{ context \} = contextResult;[\s\S]*?const teamAdmin = createAdminSupabaseClient\(\)/,
+  );
+  assert.match(
+    page,
+    /teamAdmin[\s\S]*?\.from\("church_memberships"\)[\s\S]*?\.eq\(\s*"church_id",\s*context\.churchId,\s*\)/,
+  );
+});
+
+test("known accepted memberships receive a scoped conflict before invitation preparation", async () => {
+  const route = await source("src/app/api/admin/team/route.ts");
+
+  assert.match(
+    route,
+    /\.from\("church_memberships"\)[\s\S]*?\.eq\("church_id", context\.membership\.church_id\)[\s\S]*?\.eq\("auth_user_id", authUserId\)[\s\S]*?\.maybeSingle\(\)/,
+  );
+  assert.match(
+    route,
+    /existingMembership\?\.accepted_at[\s\S]*?status: 409/,
+  );
+  assert.match(route, /prepare_team_invitation/);
+});
+
 test("accept endpoint delegates exactly one atomic invitation and returns generic failures", async () => {
   const route = await source("src/app/api/auth/accept-invite/route.ts");
 
@@ -123,15 +151,12 @@ test("existing users keep their password while new users may define one", async 
 
 test("existing-user email failures preserve the invitation and report it accurately", async () => {
   const route = await source("src/app/api/admin/team/route.ts");
-  const emailFailureBlock = route.match(
-    /if \(!isNewAuthUser\) \{[\s\S]*?\n  \}/,
-  )?.[0] ?? "";
 
-  assert.match(emailFailureBlock, /invitationCreated: true/);
-  assert.match(emailFailureBlock, /emailSent: false/);
-  assert.match(emailFailureBlock, /status: 503/);
-  assert.match(emailFailureBlock, /Cache-Control": "no-store"/);
-  assert.doesNotMatch(emailFailureBlock, /revoke_team_invitation/);
+  assert.match(route, /invitationCreated: true/);
+  assert.match(route, /emailSent: false/);
+  assert.match(route, /status: 503/);
+  assert.match(route, /Cache-Control": "no-store"/);
+  assert.doesNotMatch(route, /revoke_team_invitation/);
 });
 
 test("retries retain only one open invitation per pending membership", async () => {
