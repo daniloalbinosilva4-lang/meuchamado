@@ -20,6 +20,7 @@ export type CurrentMembershipSelection =
 
 export function selectCurrentMembership(
   memberships: ChurchMembershipCandidate[],
+  preferredChurchId?: string | null,
 ): CurrentMembershipSelection {
   const eligibleMemberships = memberships.filter(
     (membership) =>
@@ -28,6 +29,16 @@ export function selectCurrentMembership(
 
   if (eligibleMemberships.length === 0) {
     return { ok: false, reason: "membership_missing" };
+  }
+
+  if (preferredChurchId) {
+    const preferredMembership = eligibleMemberships.find(
+      (membership) => membership.church_id === preferredChurchId,
+    );
+
+    if (preferredMembership) {
+      return { ok: true, membership: preferredMembership };
+    }
   }
 
   const primaryMemberships = eligibleMemberships.filter(

@@ -1,5 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  ACTIVE_CHURCH_COOKIE,
+  getActiveChurchCookieOptions,
+} from "@/lib/auth/active-church-cookie";
 import { selectCurrentMembership } from "@/lib/auth/current-church-context-selection";
 
 const protectedRoutePrefixes = [
@@ -156,6 +160,13 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!user) {
+    if (request.cookies.has(ACTIVE_CHURCH_COOKIE)) {
+      supabaseResponse.cookies.set(ACTIVE_CHURCH_COOKIE, "", {
+        ...getActiveChurchCookieOptions(),
+        maxAge: 0,
+      });
+    }
+
     if (isProtectedRoute(pathname) || pathname === "/acesso-negado") {
       const signInUrl = request.nextUrl.clone();
 
@@ -199,7 +210,13 @@ export async function proxy(request: NextRequest) {
       .not("accepted_at", "is", null),
   ]);
 
-  const membershipSelection = selectCurrentMembership(memberships ?? []);
+  const preferredChurchId =
+    request.cookies.get(ACTIVE_CHURCH_COOKIE)?.value || null;
+
+  const membershipSelection = selectCurrentMembership(
+    memberships ?? [],
+    preferredChurchId,
+  );
 
   const hasPlatformAccess =
     !profileError &&

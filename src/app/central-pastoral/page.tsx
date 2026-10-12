@@ -19,7 +19,11 @@ import {
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { AvatarFallback } from "@/components/ui/AvatarFallback";
-import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
+import { ChurchSwitcher } from "@/components/auth/ChurchSwitcher";
+import {
+  resolveCurrentChurchContext,
+  getEligibleChurches,
+} from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -498,16 +502,19 @@ export default async function CentralPastoralPage({
 
   const churchId = context.churchId;
 
-  if (churchId) {
-    const { data: church } = await supabase
-      .from("churches")
-      .select("name")
-      .eq("id", churchId)
-      .maybeSingle();
+  const [churchResult, availableChurches] = await Promise.all([
+    churchId
+      ? supabase
+          .from("churches")
+          .select("name")
+          .eq("id", churchId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    getEligibleChurches(supabase, context.authUserId),
+  ]);
 
-    if (church?.name) {
-      churchName = church.name;
-    }
+  if (churchResult.data?.name) {
+    churchName = churchResult.data.name;
   }
 
   const referenceDate = await getReferenceDate();
@@ -1230,9 +1237,11 @@ export default async function CentralPastoralPage({
 
         <section className="mt-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div>
-            <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#9B7C39]">
-              {churchName}
-            </p>
+            <ChurchSwitcher
+              currentChurchId={context.churchId}
+              currentChurchName={churchName}
+              availableChurches={availableChurches}
+            />
 
             <h2 className="mt-3 text-4xl font-black tracking-tight text-[#0B1D36] sm:text-5xl">
               Pessoas geram próximos passos.

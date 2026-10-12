@@ -37,6 +37,16 @@ export function SignOutButton({
     setErrorMessage(null);
 
     try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+      await fetch("/api/auth/select-church", {
+        method: "DELETE",
+        signal: controller.signal,
+      })
+        .catch(() => null)
+        .finally(() => clearTimeout(timeoutId));
+
       const supabase = createBrowserSupabaseClient();
 
       const { error } = await supabase.auth.signOut();

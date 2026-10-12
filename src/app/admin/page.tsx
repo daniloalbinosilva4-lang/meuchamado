@@ -10,7 +10,11 @@ import {
 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
+import { ChurchSwitcher } from "@/components/auth/ChurchSwitcher";
+import {
+  resolveCurrentChurchContext,
+  getEligibleChurches,
+} from "@/lib/auth/require-current-church-context";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { TeamManagement } from "./TeamManagement";
@@ -130,6 +134,7 @@ export default async function AdminPage() {
   const [
     churchResult,
     membershipsResult,
+    availableChurches,
   ] = await Promise.all([
     supabase
       .from("churches")
@@ -152,6 +157,8 @@ export default async function AdminPage() {
       .order("created_at", {
         ascending: true,
       }),
+
+    getEligibleChurches(supabase, context.authUserId),
   ]);
 
   if (membershipsResult.error) {
@@ -357,9 +364,11 @@ export default async function AdminPage() {
 
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <section>
-          <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#9B7C39]">
-            {churchName}
-          </p>
+          <ChurchSwitcher
+            currentChurchId={context.churchId}
+            currentChurchName={churchName}
+            availableChurches={availableChurches}
+          />
 
           <h2 className="mt-3 text-4xl font-black tracking-tight text-[#0B1D36] sm:text-5xl">
             Uma equipe com acesso claro e seguro.
