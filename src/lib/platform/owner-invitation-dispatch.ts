@@ -24,6 +24,12 @@ export type {
   PlatformOnboardingAdminClientLike,
 };
 
+export {
+  createOwnerAuthLinkGenerator,
+  type OwnerAuthAdminClientLike,
+  type CreateOwnerAuthLinkGeneratorOptions,
+} from "./owner-auth-adapter";
+
 export type OwnerInvitationDispatchEmailProvider = {
   sendEmail: (params: {
     attemptId: string;
@@ -50,6 +56,7 @@ export type AuthLinkGenerator = (params: {
   requiresPassword: boolean;
   invitationToken: string;
   origin: string;
+  expectedAuthUserId?: string | null;
 }) => Promise<{
   inviteUrl: string;
 } | null>;
@@ -104,6 +111,7 @@ export type DispatchInitialOwnerInvitationInput = {
   requiresPassword: boolean;
   idempotentReplay: boolean;
   invitationToken: string | null;
+  invitedAuthUserId?: string | null;
 };
 
 export type ResendOwnerInvitationInput = {
@@ -114,6 +122,7 @@ export type ResendOwnerInvitationInput = {
   churchName: string;
   displayName: string;
   requiresPassword?: boolean;
+  invitedAuthUserId?: string | null;
 };
 
 export type OwnerInvitationDispatchSuccess = {
@@ -864,6 +873,7 @@ export async function dispatchInitialOwnerInvitation(
       requiresPassword: input.requiresPassword,
       invitationToken: input.invitationToken,
       origin,
+      expectedAuthUserId: input.invitedAuthUserId,
     });
     if (!linkResult?.inviteUrl) {
       throw new Error("Geração de URL de convite retornou vazio");
@@ -1183,17 +1193,18 @@ export async function resendOwnerInvitation(
   // requiresPassword opcional e entrada do navegador não são fontes confiáveis.
   // Sem adaptador Auth explícito, o serviço deve obter o estado necessário a partir de fonte
   // segura do servidor (tabela church_team_invitations) antes de revogar ou substituir o convite.
+  let serverVerifiedInvitedAuthUserId: string | null = input.invitedAuthUserId ?? null;
   const isDefaultGenerator =
     !options?.authLinkGenerator ||
     options.authLinkGenerator === defaultAuthLinkGenerator;
 
-  if (isDefaultGenerator) {
+  if (isDefaultGenerator || !serverVerifiedInvitedAuthUserId) {
     let serverVerifiedRequiresPassword: boolean | null = null;
     if (typeof adminClient.from === "function") {
       try {
         const { data, error } = await adminClient
           .from("church_team_invitations")
-          .select("requires_password")
+          .select("requires_password, invited_auth_user_id")
           .eq("membership_id", input.membershipId)
           .eq("church_id", input.churchId)
           .is("revoked_at", null)
@@ -1205,11 +1216,20 @@ export async function resendOwnerInvitation(
         if (
           !error &&
           data &&
-          typeof data === "object" &&
-          "requires_password" in data &&
-          typeof (data as { requires_password: unknown }).requires_password === "boolean"
+          typeof data === "object"
         ) {
-          serverVerifiedRequiresPassword = (data as { requires_password: boolean }).requires_password;
+          if (
+            "requires_password" in data &&
+            typeof (data as { requires_password: unknown }).requires_password === "boolean"
+          ) {
+            serverVerifiedRequiresPassword = (data as { requires_password: boolean }).requires_password;
+          }
+          if (
+            "invited_auth_user_id" in data &&
+            typeof (data as { invited_auth_user_id: unknown }).invited_auth_user_id === "string"
+          ) {
+            serverVerifiedInvitedAuthUserId = (data as { invited_auth_user_id: string }).invited_auth_user_id;
+          }
         }
       } catch (err) {
         logSanitizedDispatchError("server_verification_exception", err);
@@ -1217,7 +1237,7 @@ export async function resendOwnerInvitation(
       }
     }
 
-    if (serverVerifiedRequiresPassword !== false) {
+    if (isDefaultGenerator && serverVerifiedRequiresPassword !== false) {
       logSanitizedDispatchError("missing_auth_adapter_resend", {
         code: "missing_configuration",
       });
@@ -1342,6 +1362,7 @@ export async function resendOwnerInvitation(
       requiresPassword,
       invitationToken: newToken,
       origin,
+      expectedAuthUserId: serverVerifiedInvitedAuthUserId ?? input.invitedAuthUserId,
     });
     if (!linkResult?.inviteUrl) {
       throw new Error("Geração de URL de convite retornou vazio");
@@ -1650,6 +1671,7 @@ export async function onboardChurchWithOwnerAndDispatch(
       requiresPassword: onboardRes.result.requiresPassword,
       idempotentReplay: onboardRes.result.idempotentReplay,
       invitationToken: onboardRes.result.invitationToken,
+      invitedAuthUserId: onboardRes.result.invitedAuthUserId,
     },
     options
   );

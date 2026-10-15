@@ -897,6 +897,102 @@ BEGIN
 END $$;
 
 -- ============================================================================
--- 15. Limpeza Transacional (Rollback 100% limpo)
+-- 15. Teste: Tentativa de Senha em Andamento Bloqueia Reenvio (Preservação Total)
+-- ============================================================================
+DO $$
+DECLARE
+  v_op_id uuid := '00000000-0000-4000-8000-000000000001';
+  v_church_e uuid := '00000000-0000-4000-8000-000000000500';
+  v_mem_e uuid := '00000000-0000-4000-8000-000000000510';
+  v_token_e bytea := decode(repeat('55', 32), 'hex');
+  v_new_token_e2 bytea := decode(repeat('5f', 32), 'hex');
+  v_caught boolean := false;
+  v_open_count integer;
+  v_new_inv_count integer;
+BEGIN
+  -- Garantir que Membro E possui tentativa in_progress ativa (adquirida no CHECK 7C com lease valido)
+  BEGIN
+    PERFORM public.platform_replace_church_owner_invitation_with_dispatch(
+      v_op_id, v_church_e, v_mem_e, v_new_token_e2, now() + interval '3 days', 30, 15
+    );
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    v_caught := true;
+  END;
+
+  if not v_caught then
+    raise exception using errcode = 'P0099', message = 'Falha: reenvio durante in_progress ativo deveria ser rejeitado com P0001';
+  end if;
+
+  -- Comprovar que o convite original permanece ABERTO e nao consumido/revogado
+  select count(*) into v_open_count
+  from public.church_team_invitations
+  where token_digest = v_token_e and revoked_at is null and consumed_at is null;
+
+  if v_open_count <> 1 then
+    raise exception using errcode = 'P0099', message = 'Falha: convite anterior foi alterado ou revogado durante tentativa bloqueada';
+  end if;
+
+  -- Comprovar que nenhum novo convite foi inserido com o novo token
+  select count(*) into v_new_inv_count
+  from public.church_team_invitations
+  where token_digest = v_new_token_e2;
+
+  if v_new_inv_count <> 0 then
+    raise exception using errcode = 'P0099', message = 'Falha: novo convite foi inserido apos bloqueio de reenvio';
+  end if;
+
+  RAISE NOTICE 'CHECK_15_TENTATIVA_SENHA_BLOQUEIA_REENVIO_COM_PRESERVACAO_TOTAL_OK';
+END $$;
+
+-- ============================================================================
+-- 16. Teste: Vínculo Já Aceito Bloqueia Reenvio Definitivamente
+-- ============================================================================
+DO $$
+DECLARE
+  v_op_id uuid := '00000000-0000-4000-8000-000000000001';
+  v_church_b uuid := '00000000-0000-4000-8000-000000000200';
+  v_mem_b uuid := '00000000-0000-4000-8000-000000000210';
+  v_new_token_b2 bytea := decode(repeat('2f', 32), 'hex');
+  v_caught boolean := false;
+  v_mem_status text;
+  v_new_inv_count integer;
+BEGIN
+  -- Membro B teve seu aceite legitimamente concluído no CHECK 8C (status='active', accepted_at is not null)
+  -- Tentativa de reenvio DEVE ser rejeitada com P0001
+  BEGIN
+    PERFORM public.platform_replace_church_owner_invitation_with_dispatch(
+      v_op_id, v_church_b, v_mem_b, v_new_token_b2, now() + interval '3 days', 30, 15
+    );
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    v_caught := true;
+  END;
+
+  if not v_caught then
+    raise exception using errcode = 'P0099', message = 'Falha: reenvio para vinculo ja aceito deveria ser rejeitado com P0001';
+  end if;
+
+  -- Comprovar que o vinculo permanece aceito e ativo
+  select status into v_mem_status
+  from public.church_memberships
+  where id = v_mem_b and accepted_at is not null;
+
+  if v_mem_status <> 'active' then
+    raise exception using errcode = 'P0099', message = 'Falha: status do vinculo aceito foi corrompido';
+  end if;
+
+  -- Comprovar que nenhum convite novo foi criado
+  select count(*) into v_new_inv_count
+  from public.church_team_invitations
+  where token_digest = v_new_token_b2;
+
+  if v_new_inv_count <> 0 then
+    raise exception using errcode = 'P0099', message = 'Falha: convite foi criado para vinculo ja aceito';
+  end if;
+
+  RAISE NOTICE 'CHECK_16_ACEITE_CONCLUIDO_BLOQUEIA_REENVIO_DEFINITIVAMENTE_OK';
+END $$;
+
+-- ============================================================================
+-- 17. Limpeza Transacional (Rollback 100% limpo)
 -- ============================================================================
 ROLLBACK;

@@ -2,164 +2,112 @@
 
 - **Data de Atualização:** 15 de outubro de 2026
 - **Branch de Trabalho:** `fase2j-validada`
-- **HEAD Base:** `317f4cf8bd7e14d297bc94696ae373b9f366cf28`
-- **Escopo Desta Etapa:** Pacote de Integração do Controle de Senha Inicial e Retomada Segura do Aceite (`logic.ts`, `page.tsx`, testes comportamentais e documentação)
+- **HEAD Base:** `5cbcc15a4acfcd803864e769b72472227f916e85`
+- **Escopo Desta Etapa:** Pacote — Adaptador Auth do Convite do Primeiro Owner (`owner-auth-adapter.ts`, integração em `owner-invitation-dispatch.ts`, suite `platform-owner-auth-adapter.test.ts`, checks 15 e 16 em `platform-initial-password-and-acceptance-resumption.sql`, e concorrência real multi-sessão no PostgreSQL 17)
 
 ---
 
 ## 1. Visão Geral da Entrega
 
-Esta etapa conclui a integração da camada de aplicação e interface com as RPCs PostgreSQL de controle de senha inicial e retomada do aceite (`20261015110000_platform_initial_password_and_acceptance_resumption.sql`), estabelecendo garantias estritas de segurança, atomicidade e idempotência:
+Esta etapa implementa o adaptador server-side de integração com o Supabase Auth / GoTrue para o fluxo de convite do primeiro responsável (owner) criado via onboarding:
 
-1. **Validação Estrita de Identidade Antes de Senha:**
-   - Server-side lookup em `church_team_invitations` usando o digest do token do cookie.
-   - Comparação obrigatória entre `invited_auth_user_id` e a sessão autenticada (`user.id`).
-   - Bloqueio imediato com 403 e cookie limpo em caso de divergência de conta, sem chamar `updateUser` ou registrar tentativa.
+1. **Adaptador Auth Fail-Closed (`src/lib/platform/owner-auth-adapter.ts`):**
+   - **Modo Padrão Seguro (`mode: 'blocked'`):** Como não há instância local do Supabase Auth/GoTrue em execução (Docker desligado no host), o adaptador permanece bloqueado por padrão (*fail-closed*), retornando `null` com log diagnóstico estruturado sem disparar chamadas inseguras ao Auth.
+   - **Contas Preexistentes (`requiresPassword: false`):** Não invocam o Auth; geram diretamente a URL canônica `/auth/invite?invitation_token=...` mantendo o fluxo transparente e seguro.
+   - **Contas Novas em Modos Validados (`verified_invite` / `verified_magiclink`):**
+     - Invocam `authAdmin.generateLink` com o tipo configurado.
+     - Validam formato da resposta (`hashed_token`, `verification_type`).
+     - **Verificação Estrita de Identidade:** Comprovam que o `user.id` retornado pelo Auth corresponde exatamente ao `expectedAuthUserId` do vínculo; qualquer divergência aborta a geração retornando `null`.
+     - Geram a URL canônica `/auth/invite?invitation_token=...&token_hash=...&type=...`.
+   - **Sanitização de Logs:** Zero vazamento de tokens brutos, hashes, e-mails ou credenciais nos logs diagnósticos.
 
-2. **Consulta Server-Side de Retomada (`platform_get_team_invitation_resumption_state`):**
-   - Se `is_already_accepted = true`: retorna 200 imediatamente (idempotente) com sucesso, sem chamar `updateUser` nem mutar banco.
-   - Se `password_state in ('in_progress', 'unknown_outcome')`: rejeita com 409, preservando o cookie do convite para recuperação e bloqueando qualquer mutação em Auth ou vínculo.
+2. **Integração no Despacho de Convite (`src/lib/platform/owner-invitation-dispatch.ts`):**
+   - Assinatura do `AuthLinkGenerator` estendida para suportar `expectedAuthUserId?: string | null`.
+   - Parâmetro `invitedAuthUserId` propagado tanto no despacho inicial (`dispatchInitialOwnerInvitation`) quanto no reenvio (`resendOwnerInvitation`).
+   - Se uma conta nova requerer senha e o gerador retornar `null` (ou o adaptador padrão bloqueado estiver ativo), o despacho aborta de forma segura antes de consumir recursos externos.
 
-3. **Aquisição Exclusiva de Tentativa (`platform_acquire_initial_password_attempt`):**
-   - Chamada antes de qualquer invocação de `supabase.auth.updateUser`.
-   - Adquire lease temporal (60 segundos) sob advisory lock atrelado ao `membership_id`.
-   - Submissões concorrentes são bloqueadas com 409 (`attempt_in_progress`) antes de alcançar o Supabase Auth.
+3. **Validação da Fronteira do Auth GoTrue:**
+   - **Checagem de Ambiente:** Verificado que o Docker daemon não está rodando no host e não há processo local do GoTrue disponível.
+   - **Princípio de Evidência Primária:** Mocks de SDK e testes sintéticos não comprovam o comportamento de runtime do GoTrue upstream diante de contas já criadas sem senha e não confirmadas (`type: 'invite'` vs `type: 'magiclink'`).
+   - **Decisão Arquitetural:** O adaptador é entregue totalmente preparado e testado contra a API do SDK, mas mantido *fail-closed* por padrão até que um ensaio com instância real e descartável do GoTrue seja executado.
 
-4. **Tratamento de Falha e Ambiguidade em Auth (`platform_record_initial_password_attempt_unknown`):**
-   - Timeout de rede ou exceção não tratada durante `updateUser` não dispara repetições cegas.
-   - O estado da tentativa é registrado no PostgreSQL como `unknown_outcome`, e a resposta retorna 503 com cookie preservado (`clearCookie = false`).
+4. **Expansão da Cobertura PostgreSQL (Checks 15 e 16):**
+   - **CHECK 15:** Tentativa de senha em andamento (`in_progress` com lease ativo) bloqueia reenvio de convite com código `P0001`, garantindo preservação total do convite original aberto.
+   - **CHECK 16:** Vínculo com aceite já concluído bloqueia reenvio definitivamente com código `P0001`, impedindo criação de novos convites e corrupção do status ativo.
 
-5. **Confirmação Atômica de Senha (`platform_confirm_initial_password_attempt`):**
-   - Executada com o `attempt_id` adquirido.
-   - **Mitigação de Resposta Perdida:** Se a chamada RPC de confirmação falhar por timeout ou erro transitório, o fluxo consulta `platform_get_team_invitation_resumption_state`. Se o estado persistido constar como `confirmed`, o fluxo prossegue com segurança ao aceite; se não for comprovado, retorna 503 sem repetir `updateUser`.
-
-6. **Aceite Atômico e Resiliente (`accept_team_invitation`):**
-   - Executado após a confirmação comprovada da senha (ou diretamente para contas preexistentes).
-   - **Mitigação de Resposta Perdida no Aceite:** Se `accept_team_invitation` sofrer timeout ou resposta perdida após o commit, uma consulta de verificação à RPC de retomada reconhece `is_already_accepted = true` e conclui a requisição com 200, evitando duplicações ou falsos erros.
-
-7. **Interface do Usuário e Experiência de Aceite (`/aceitar-convite`):**
-   - Reconhecimento precoce de convite já aceito pelo titular autenticado, redirecionando para `/central-pastoral`.
-   - Bloqueio claro na interface quando `password_state === 'in_progress'` ou `'unknown_outcome'`, com mensagens orientadoras que preservam o convite sem expor detalhes internos.
-   - Ajuste automático de `requiresPassword = false` quando a senha já tiver sido confirmada em tentativa anterior.
+5. **Testes de Concorrência Real Multi-Sessão no PostgreSQL 17 (WSL):**
+   - **Cenário 5A (Tentativa Concorrente):** Duas conexões paralelas ao PostgreSQL; a primeira abre transação e adquire advisory lock por 1.5s; a segunda aguarda o lock e é bloqueada com `attempt_in_progress`.
+   - **Cenário 5B (Tentativa de Senha vs Reenvio):** Sessão com tentativa ativa bloqueia reenvio concorrente com `P0001`, preservando o convite aberto.
+   - **Cenário 5C (Aceite vs Reenvio):** Sessão 1 inicia aceite e consome convite; Sessão 2 tenta reenvio simultâneo; Sessão 2 aguarda o advisory lock e é rejeitada com `P0001` após o commit do aceite, pois a membership já está aceita.
+   - **Cenário 5D (Dois Aceites Simultâneos):** Duas sessões disparam aceite com o mesmo token simultaneamente; a Sessão 1 conclui o aceite e a Sessão 2 reconhece o aceite já concluído de forma idempotente, resultando em exatamente 1 registro de pessoa e 1 log de auditoria (zero duplicação).
 
 ---
 
 ## 2. Diferenciação de Ambientes
 
 ### Ambiente Local (Validado)
-- **Engine:** PostgreSQL 17.11 (WSL / `docker-desktop`).
+- **Engine de Banco:** PostgreSQL 17.11 em execução via WSL (`/dev/shm/pgdata`).
 - **Migrações:** Todas as migrações até `20261015110000_platform_initial_password_and_acceptance_resumption.sql` aplicadas e validadas.
-- **Concorrência Real:**
-  - Duas sessões concorrentes no PostgreSQL comprovaram a serialização por advisory lock e bloqueio com `attempt_in_progress`.
-  - Casos de disputa (tentativa vs reenvio, aceite vs reenvio, duplo aceite) validados na suíte SQL e de aplicação.
+- **Concorrência Real:** Validados 4 cenários multi-sessão (5A, 5B, 5C, 5D) com locks transacionais e advisory locks cruzados.
 - **Compilação e Tipagem:** `npm run build` aprovado com 0 erros de TypeScript e Next.js Turbopack.
-- **Suítes Locais:** 100% de aprovação (73 testes unitários e de integração + 14 checks SQL no PostgreSQL + concorrência real).
+- **Suítes Locais Aprovadas:**
+  - `tests/platform-owner-auth-adapter.test.ts`: 11/11 aprovados.
+  - `tests/platform-owner-invitation-dispatch.test.ts`: 34/34 aprovados.
+  - `tests/platform-owner-accept-invite-identity.test.ts`: 13/13 aprovados.
+  - `tests/marco2-secure-invitations.test.mjs`: 26/26 aprovados.
+  - `tests/platform-initial-password-and-acceptance-resumption.sql`: 16/16 checks aprovados.
+  - `tests/platform-owner-invitation-dispatch-coordination.sql`: 14/14 checks aprovados.
+
+### Dependência Concreta de Bloqueio (GoTrue Local)
+- **Status do Docker:** O serviço Docker Desktop não está rodando no ambiente local.
+- **Impacto:** Não foi possível subir uma instância descartável do Supabase Auth / GoTrue para comprovar empiricamente a resposta exata de `generateLink({ type: 'invite' })` versus `generateLink({ type: 'magiclink' })` para conta criada previamente no PostgreSQL com `email_confirm: false` e sem senha.
+- **Mitigação Aplicada:** Adaptador opera em modo `blocked` por padrão, falhando com segurança (*fail-closed*), com chaveamento explícito disponível (`mode: 'verified_invite'` / `'verified_magiclink'`) para quando a validação com a engine real for concluída.
 
 ### Ambiente Remoto / Produção (Pendente)
 - **Status das Migrações:** As migrações da plataforma (`20261012180000` a `20261015110000`) permanecem **unapplied** no banco remoto.
-- **Serviços Externos:** Nenhuma chamada foi realizada ao Supabase Auth (GoTrue), Resend ou provedores externos.
-- **Feature Flags / Permissões:** Permissões remotas inalteradas.
+- **Serviços Externos:** Nenhuma chamada foi realizada ao Supabase Auth remoto, Resend ou APIs de produção.
 
 ---
 
-## 3. Ordem de Execução e Papéis das RPCs
+## 3. Fluxo de Autenticação e Aceite Integrado
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as Convidado / Browser
-    participant API as /api/auth/accept-invite (logic.ts)
+    actor Op as Operador da Plataforma
+    participant Disp as Dispatch / Onboarding
+    participant Ada as OwnerAuthAdapter
     participant Auth as Supabase Auth (GoTrue)
+    participant Resend as Resend / Email Provider
+    actor Owner as Convidado (Primeiro Owner)
+    participant Accept as /api/auth/accept-invite
     participant PG as PostgreSQL RPCs
 
-    User->>API: POST { displayName, password } + Cookie
-    API->>API: 1. Valida Mesma Origem (CSRF)
-    API->>Auth: 2. Verifica OTP se pendente (_mc_otp_hash)
-    API->>Auth: 3. Obtém Sessão Atual (getUser)
-    API->>PG: 4. Valida Estado Básico (get_team_invitation_state)
-    API->>PG: 5. Valida Identidade do Destinatário (church_team_invitations)
-    Note over API: Rejeita 403 se invited_auth_user_id != user.id
-
-    API->>PG: 6. Consulta Retomada (platform_get_team_invitation_resumption_state)
-    alt is_already_accepted = true
-        API-->>User: Retorna 200 (sucesso imediato, limpa cookie)
-    else password_state in ('in_progress', 'unknown_outcome')
-        API-->>User: Retorna 409 (bloqueia mutação, preserva cookie)
+    Op->>Disp: Onboarding / Reenvio de Convite
+    Disp->>Ada: createOwnerAuthLinkGenerator (requiresPassword, invitedAuthUserId)
+    alt requiresPassword = false (conta existente)
+        Ada-->>Disp: URL direta /auth/invite?invitation_token=...
+    else requiresPassword = true e mode = 'blocked' (padrao local)
+        Ada-->>Disp: null (fail-closed, previne despacho inconsistente)
+    else requiresPassword = true e mode validado ('verified_invite'/'verified_magiclink')
+        Ada->>Auth: generateLink({ type, email })
+        Auth-->>Ada: { hashed_token, user: { id } }
+        Ada->>Ada: Valida user.id === invitedAuthUserId
+        Ada-->>Disp: URL canônica /auth/invite?invitation_token=...&token_hash=...&type=...
     end
 
-    opt Requer Senha e Estado = not_started
-        API->>PG: 7. Adquire Tentativa (platform_acquire_initial_password_attempt)
-        alt Concorrência ou Lease Ativo
-            API-->>User: Retorna 409 (attempt_in_progress, preserva cookie)
-        end
-        API->>Auth: 8. Executa updateUser({ password, display_name })
-        alt Timeout / Falha Ambígua no Auth
-            API->>PG: 9a. Registra Unknown (platform_record_initial_password_attempt_unknown)
-            API-->>User: Retorna 503 (preserva cookie, sem repetição)
-        else Sucesso no Auth
-            API->>PG: 9b. Confirma Tentativa (platform_confirm_initial_password_attempt)
-            alt Resposta Perdida / Timeout na Confirmação
-                API->>PG: 9c. Reconsulta Retomada para confirmar persistência
-            end
-        end
-    end
-
-    API->>PG: 10. Aceita Convite (accept_team_invitation)
-    alt Resposta Perdida / Timeout no Aceite
-        API->>PG: 11. Reconsulta Retomada (reconhece se commit concluiu)
-    end
-    API-->>User: Retorna 200 (Acesso finalizado com sucesso, limpa cookie)
+    Disp->>Resend: Envia e-mail com link gerado
+    Owner->>Accept: Clica no link, valida token_hash via verifyOtp e define senha
+    Accept->>PG: Valida identidade antes de alterar senha
+    Accept->>PG: Adquire tentativa exclusiva (platform_acquire_initial_password_attempt)
+    Accept->>Auth: updateUser({ password })
+    Accept->>PG: Confirma tentativa (platform_confirm_initial_password_attempt)
+    Accept->>PG: Conclui aceite atômico (accept_team_invitation)
+    Accept-->>Owner: 200 OK (Acesso liberado e redirecionamento para o painel)
 ```
 
 ---
 
-## 4. Cobertura de Testes e Evidências
+## 4. Próximo Passo Recomendado
 
-1. **`tests/platform-owner-accept-invite-identity.test.ts` (13/13 APROVADOS):**
-   - 1. Sessão de usuário B com convite de A: rejeição com 403, 0 `updateUser` e 0 aceite.
-   - 2. Sessão de A com convite de A: inicialização normal com ordem estrita de execução.
-   - 3. Falha na consulta server-side do destinatário: retorno 503 e 0 alteração de senha.
-   - 4. Destinatário ausente ou inválido: bloqueio com 400 e 0 alteração de senha.
-   - 5. Conta existente sem necessidade de senha (`requires_password=false`): 0 alteração de senha e aceite direto.
-   - 6. Submissão concorrente: aquisição bloqueada retorna 409 e 0 chamadas a `updateUser`.
-   - 7. Senha confirmada anteriormente com aceite pendente: prossegue diretamente ao aceite sem reexecutar `updateUser`.
-   - 8. Auth com resultado desconhecido: timeout em `updateUser` grava `unknown_outcome` no PostgreSQL e bloqueia aceite sem repetição automática.
-   - 9. Confirmação PostgreSQL com resposta perdida: consulta de retomada constata `confirmed` no banco e conclui o aceite.
-   - 10. Aceite com resposta perdida: consulta de retomada reconhece aceite concluído e retorna 200.
-   - 11. Bloqueio em `in_progress` e `unknown_outcome`: rejeição com 409, 0 `updateUser`, 0 aceite e cookie preservado.
-   - 12. Ausência de repetição de `updateUser` se confirmação não puder ser comprovada no banco.
-   - 13. POST route handler rejeita request com origem inválida (CSRF).
-
-2. **`tests/marco2-secure-invitations.test.mjs` (26/26 APROVADOS):**
-   - Compatibilidade total com asserções estáticas e comportamentais do Marco 2.
-   - Preservação de cookies em falhas corrigíveis e limpeza estrita em falhas definitivas.
-   - Garantia de que tokens brutos nunca vazam para componentes cliente ou respostas JSON.
-
-3. **`tests/platform-owner-invitation-dispatch.test.ts` (34/34 APROVADOS):**
-   - Coordenação de despacho, substituição atômica, cooldown, leases e idempotência.
-
-4. **`tests/platform-initial-password-and-acceptance-resumption.sql` (14/14 Checks Aprovados no PostgreSQL 17):**
-   - Bloqueio por papéis (`anon`, `authenticated`, `service_role`).
-   - Aquisição de tentativa concorrente, expiração fail-closed e idempotência.
-   - Persistência no reenvio, bloqueio durante `in_progress` e `unknown_outcome`.
-   - Rollback comprovado de efeitos parciais em falha intermediária.
-
-5. **Concorrência Real entre Conexões Paralelas:**
-   - Validada com duas conexões simultâneas via PostgreSQL: a segunda conexão aguardou o advisory lock e foi rejeitada com `attempt_in_progress`.
-
-6. **Compilação Next.js:**
-   - `npm run build` aprovado sem erros de compilação ou de tipos TypeScript.
-
----
-
-## 5. Limitações Conhecidas
-
-- **Geração de Link Auth para Primeiro Owner:** O comportamento do GoTrue/Supabase Auth na geração de links com `type: 'invite'` para usuários já criados sem senha e não confirmados depende de teste real isolado com o serviço remoto.
-- **Ambiente Remoto:** Nenhuma migração ou chamada foi executada em produção.
-
----
-
-## 6. Próximo Pacote Previsto
-
-- **Pacote:** Homologação Remota e Ensaio Ponta a Ponta do Onboarding de Primeiro Owner.
-- **Alvo:** Validação em ambiente de staging / homologação da esteira completa: criação de igreja via onboarding → geração de credenciais/link → entrega de e-mail → definição de senha inicial com controle persistente → aceite do vínculo e primeiro acesso.
+- **Validação Isolada do GoTrue Upstream:** Inicializar o Docker localmente para executar um teste com a imagem oficial do Supabase Auth (`supabase/gotrue`), submetendo um usuário previamente registrado e sem confirmação para registrar o comportamento primário com `type: 'invite'` vs `type: 'magiclink'`, habilitando em definitivo o modo validado no adaptador.
