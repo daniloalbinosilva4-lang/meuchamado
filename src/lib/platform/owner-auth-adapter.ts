@@ -50,8 +50,8 @@ export type CreateOwnerAuthLinkGeneratorOptions = {
         | Promise<OwnerAuthAdminClientLike>);
   /**
    * Modo de operação do adaptador:
-   * - "blocked" (padrão fail-closed): bloqueado enquanto não houver instância GoTrue local comprovada.
-   * - "verified_invite": gera link com type='invite' contra GoTrue verificado.
+   * - "verified_invite" (padrão comprovado): gera link com type='invite' contra GoTrue verificado.
+   * - "blocked": bloqueado explicitamente (fail-closed).
    * - "verified_magiclink": gera link com type='magiclink' contra GoTrue verificado.
    */
   mode?: OwnerAuthAdapterMode;
@@ -134,7 +134,7 @@ function logSanitizedAdapterError(stage: string, err: unknown) {
 export function createOwnerAuthLinkGenerator(
   options?: CreateOwnerAuthLinkGeneratorOptions
 ): AuthLinkGenerator {
-  const mode: OwnerAuthAdapterMode = options?.mode ?? "blocked";
+  const mode: OwnerAuthAdapterMode = options?.mode ?? "verified_invite";
 
   return async function ownerAuthLinkGenerator(params: {
     email: string;

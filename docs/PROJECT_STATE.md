@@ -2,112 +2,76 @@
 
 - **Data de Atualização:** 15 de outubro de 2026
 - **Branch de Trabalho:** `fase2j-validada`
-- **HEAD Base:** `5cbcc15a4acfcd803864e769b72472227f916e85`
-- **Escopo Desta Etapa:** Pacote — Adaptador Auth do Convite do Primeiro Owner (`owner-auth-adapter.ts`, integração em `owner-invitation-dispatch.ts`, suite `platform-owner-auth-adapter.test.ts`, checks 15 e 16 em `platform-initial-password-and-acceptance-resumption.sql`, e concorrência real multi-sessão no PostgreSQL 17)
+- **HEAD Base:** `9cf8d91c83d2b9ac00cfb387e7b6d7dc2b24f4e9`
+- **Escopo Desta Etapa:** Pacote — Validar Adaptador com Supabase Auth Real Local (`owner-auth-adapter.ts`, `tests/platform-owner-auth-integration.test.ts` e atualização documental em `PROJECT_STATE.md`)
 
 ---
 
 ## 1. Visão Geral da Entrega
 
-Esta etapa implementa o adaptador server-side de integração com o Supabase Auth / GoTrue para o fluxo de convite do primeiro responsável (owner) criado via onboarding:
+Esta etapa comprovou empiricamente o comportamento do Supabase Auth (GoTrue) upstream em ambiente local descartável e isolado, habilitando em definitivo o modo comprovado `verified_invite` no adaptador do primeiro owner:
 
-1. **Adaptador Auth Fail-Closed (`src/lib/platform/owner-auth-adapter.ts`):**
-   - **Modo Padrão Seguro (`mode: 'blocked'`):** Como não há instância local do Supabase Auth/GoTrue em execução (Docker desligado no host), o adaptador permanece bloqueado por padrão (*fail-closed*), retornando `null` com log diagnóstico estruturado sem disparar chamadas inseguras ao Auth.
-   - **Contas Preexistentes (`requiresPassword: false`):** Não invocam o Auth; geram diretamente a URL canônica `/auth/invite?invitation_token=...` mantendo o fluxo transparente e seguro.
-   - **Contas Novas em Modos Validados (`verified_invite` / `verified_magiclink`):**
-     - Invocam `authAdmin.generateLink` com o tipo configurado.
-     - Validam formato da resposta (`hashed_token`, `verification_type`).
-     - **Verificação Estrita de Identidade:** Comprovam que o `user.id` retornado pelo Auth corresponde exatamente ao `expectedAuthUserId` do vínculo; qualquer divergência aborta a geração retornando `null`.
-     - Geram a URL canônica `/auth/invite?invitation_token=...&token_hash=...&type=...`.
-   - **Sanitização de Logs:** Zero vazamento de tokens brutos, hashes, e-mails ou credenciais nos logs diagnósticos.
+1. **Infraestrutura Local Isolada Utilizada:**
+   - **GoTrue:** `public.ecr.aws/supabase/gotrue:v2.197.0` (porta `9999`, modo noop mailer local).
+   - **PostgreSQL:** `public.ecr.aws/supabase/postgres:17.11.0.004` (porta `54399`, rede isolada `mc-auth-test-net`).
+   - **Credenciais:** Chaves e segredos gerados exclusivamente em memória e locais; isolamento absoluto de segredos ou redes de produção.
 
-2. **Integração no Despacho de Convite (`src/lib/platform/owner-invitation-dispatch.ts`):**
-   - Assinatura do `AuthLinkGenerator` estendida para suportar `expectedAuthUserId?: string | null`.
-   - Parâmetro `invitedAuthUserId` propagado tanto no despacho inicial (`dispatchInitialOwnerInvitation`) quanto no reenvio (`resendOwnerInvitation`).
-   - Se uma conta nova requerer senha e o gerador retornar `null` (ou o adaptador padrão bloqueado estiver ativo), o despacho aborta de forma segura antes de consumir recursos externos.
+2. **Evidências Empíricas Comprovadas no GoTrue Real:**
+   - **Criação Prévia sem Senha:** `auth.admin.createUser({ email, email_confirm: false })` cria o usuário em `auth.users` com `confirmed_at = null` e senha não utilizável.
+   - **Geração de Link com `type: 'invite'`:**
+     - Ao contrário de suposições prévias de conflito, a engine GoTrue v2.197.0 **aceita** `generateLink({ type: 'invite', email })` para usuários já criados sem confirmação de e-mail e sem senha.
+     - Retorna `verification_type: "invite"`, `hashed_token` válido e `user.id` rigorosamente idêntico ao criado.
+     - **Ausência de Duplicação:** Comprovado via consulta direta ao banco que a contagem de registros em `auth.users` para o e-mail permanece estritamente igual a 1.
+   - **Autenticação em Cliente Limpo (`verifyOtp`):** `verifyOtp({ token_hash, type: 'invite' })` emitido em cliente novo sem cookies prévios autentica o usuário e emite sessão válida para o titular esperado.
+   - **Definição Inicial de Senha:** `updateUser({ password })` na sessão autenticada grava o hash bcrypt em `auth.users.encrypted_password`.
+   - **Login Posterior:** Cliente limpo efetua login subsequente com sucesso usando `signInWithPassword({ email, password })`.
+   - **Reenvio e Invalidação de Link:** A geração de um segundo link para o mesmo usuário invalida imediatamente o `token_hash` do primeiro link no GoTrue (retornando HTTP 403 `Email link is invalid or has expired`), mantendo apenas o mais recente ativo.
+   - **Sessão Divergente Bloqueada:** Usuário B autenticado tentando aceitar o convite de A é rejeitado pelo PostgreSQL com `P0001` (destinatário divergente), mantendo o vínculo intacto.
 
-3. **Validação da Fronteira do Auth GoTrue:**
-   - **Checagem de Ambiente:** Verificado que o Docker daemon não está rodando no host e não há processo local do GoTrue disponível.
-   - **Princípio de Evidência Primária:** Mocks de SDK e testes sintéticos não comprovam o comportamento de runtime do GoTrue upstream diante de contas já criadas sem senha e não confirmadas (`type: 'invite'` vs `type: 'magiclink'`).
-   - **Decisão Arquitetural:** O adaptador é entregue totalmente preparado e testado contra a API do SDK, mas mantido *fail-closed* por padrão até que um ensaio com instância real e descartável do GoTrue seja executado.
-
-4. **Expansão da Cobertura PostgreSQL (Checks 15 e 16):**
-   - **CHECK 15:** Tentativa de senha em andamento (`in_progress` com lease ativo) bloqueia reenvio de convite com código `P0001`, garantindo preservação total do convite original aberto.
-   - **CHECK 16:** Vínculo com aceite já concluído bloqueia reenvio definitivamente com código `P0001`, impedindo criação de novos convites e corrupção do status ativo.
-
-5. **Testes de Concorrência Real Multi-Sessão no PostgreSQL 17 (WSL):**
-   - **Cenário 5A (Tentativa Concorrente):** Duas conexões paralelas ao PostgreSQL; a primeira abre transação e adquire advisory lock por 1.5s; a segunda aguarda o lock e é bloqueada com `attempt_in_progress`.
-   - **Cenário 5B (Tentativa de Senha vs Reenvio):** Sessão com tentativa ativa bloqueia reenvio concorrente com `P0001`, preservando o convite aberto.
-   - **Cenário 5C (Aceite vs Reenvio):** Sessão 1 inicia aceite e consome convite; Sessão 2 tenta reenvio simultâneo; Sessão 2 aguarda o advisory lock e é rejeitada com `P0001` após o commit do aceite, pois a membership já está aceita.
-   - **Cenário 5D (Dois Aceites Simultâneos):** Duas sessões disparam aceite com o mesmo token simultaneamente; a Sessão 1 conclui o aceite e a Sessão 2 reconhece o aceite já concluído de forma idempotente, resultando em exatamente 1 registro de pessoa e 1 log de auditoria (zero duplicação).
+3. **Habilitação do Modo Compatível no Adaptador (`owner-auth-adapter.ts`):**
+   - O adaptador `createOwnerAuthLinkGenerator` foi atualizado para adotar `mode: "verified_invite"` como padrão comprovado.
+   - Mantém suporte explícito a `mode: "blocked"` (para ambientes sem GoTrue configurado) e `mode: "verified_magiclink"`.
 
 ---
 
 ## 2. Diferenciação de Ambientes
 
-### Ambiente Local (Validado)
-- **Engine de Banco:** PostgreSQL 17.11 em execução via WSL (`/dev/shm/pgdata`).
-- **Migrações:** Todas as migrações até `20261015110000_platform_initial_password_and_acceptance_resumption.sql` aplicadas e validadas.
-- **Concorrência Real:** Validados 4 cenários multi-sessão (5A, 5B, 5C, 5D) com locks transacionais e advisory locks cruzados.
-- **Compilação e Tipagem:** `npm run build` aprovado com 0 erros de TypeScript e Next.js Turbopack.
-- **Suítes Locais Aprovadas:**
-  - `tests/platform-owner-auth-adapter.test.ts`: 11/11 aprovados.
-  - `tests/platform-owner-invitation-dispatch.test.ts`: 34/34 aprovados.
-  - `tests/platform-owner-accept-invite-identity.test.ts`: 13/13 aprovados.
-  - `tests/marco2-secure-invitations.test.mjs`: 26/26 aprovados.
-  - `tests/platform-initial-password-and-acceptance-resumption.sql`: 16/16 checks aprovados.
-  - `tests/platform-owner-invitation-dispatch-coordination.sql`: 14/14 checks aprovados.
+### Ambiente Local (100% Validado com Serviços Reais)
+- **Engine GoTrue:** GoTrue v2.197.0 via container Docker descartável local.
+- **Engine de Banco:** PostgreSQL 17.11 (WSL e container Docker local).
+- **Suítes de Testes Aprovadas (100% Pass):**
+  - `tests/platform-owner-auth-integration.test.ts`: **7/7 testes de integração reais aprovados** (com GoTrue e PostgreSQL reais).
+  - `tests/platform-owner-auth-adapter.test.ts`: **11/11 testes simulados e diagnósticos aprovados**.
+  - `tests/platform-owner-invitation-dispatch.test.ts`: **34/34 testes de coordenação e despacho aprovados**.
+  - `tests/platform-owner-accept-invite-identity.test.ts`: **13/13 testes de identidade e aceite aprovados**.
+  - `tests/marco2-secure-invitations.test.mjs`: **26/26 testes aprovados**.
+  - `tests/platform-initial-password-and-acceptance-resumption.sql`: **16/16 checks aprovados**.
+  - `tests/platform-owner-invitation-dispatch-coordination.sql`: **14/14 checks aprovados**.
+- **Compilação e Tipagem:** `npm run build` aprovado sem erros (Next.js Turbopack).
 
-### Dependência Concreta de Bloqueio (GoTrue Local)
-- **Status do Docker:** O serviço Docker Desktop não está rodando no ambiente local.
-- **Impacto:** Não foi possível subir uma instância descartável do Supabase Auth / GoTrue para comprovar empiricamente a resposta exata de `generateLink({ type: 'invite' })` versus `generateLink({ type: 'magiclink' })` para conta criada previamente no PostgreSQL com `email_confirm: false` e sem senha.
-- **Mitigação Aplicada:** Adaptador opera em modo `blocked` por padrão, falhando com segurança (*fail-closed*), com chaveamento explícito disponível (`mode: 'verified_invite'` / `'verified_magiclink'`) para quando a validação com a engine real for concluída.
-
-### Ambiente Remoto / Produção (Pendente)
-- **Status das Migrações:** As migrações da plataforma (`20261012180000` a `20261015110000`) permanecem **unapplied** no banco remoto.
-- **Serviços Externos:** Nenhuma chamada foi realizada ao Supabase Auth remoto, Resend ou APIs de produção.
+### Ambiente Remoto / Produção (Pendente de Aplicação)
+- **Status das Migrações:** Migrações da plataforma (`20261012180000` a `20261015110000`) continuam pendentes de aplicação no banco remoto.
+- **Integração Externa:** Nenhuma chamada foi realizada ao Supabase Auth remoto ou Resend em produção.
 
 ---
 
-## 3. Fluxo de Autenticação e Aceite Integrado
+## 3. Matriz de Rastreabilidade
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Op as Operador da Plataforma
-    participant Disp as Dispatch / Onboarding
-    participant Ada as OwnerAuthAdapter
-    participant Auth as Supabase Auth (GoTrue)
-    participant Resend as Resend / Email Provider
-    actor Owner as Convidado (Primeiro Owner)
-    participant Accept as /api/auth/accept-invite
-    participant PG as PostgreSQL RPCs
-
-    Op->>Disp: Onboarding / Reenvio de Convite
-    Disp->>Ada: createOwnerAuthLinkGenerator (requiresPassword, invitedAuthUserId)
-    alt requiresPassword = false (conta existente)
-        Ada-->>Disp: URL direta /auth/invite?invitation_token=...
-    else requiresPassword = true e mode = 'blocked' (padrao local)
-        Ada-->>Disp: null (fail-closed, previne despacho inconsistente)
-    else requiresPassword = true e mode validado ('verified_invite'/'verified_magiclink')
-        Ada->>Auth: generateLink({ type, email })
-        Auth-->>Ada: { hashed_token, user: { id } }
-        Ada->>Ada: Valida user.id === invitedAuthUserId
-        Ada-->>Disp: URL canônica /auth/invite?invitation_token=...&token_hash=...&type=...
-    end
-
-    Disp->>Resend: Envia e-mail com link gerado
-    Owner->>Accept: Clica no link, valida token_hash via verifyOtp e define senha
-    Accept->>PG: Valida identidade antes de alterar senha
-    Accept->>PG: Adquire tentativa exclusiva (platform_acquire_initial_password_attempt)
-    Accept->>Auth: updateUser({ password })
-    Accept->>PG: Confirma tentativa (platform_confirm_initial_password_attempt)
-    Accept->>PG: Conclui aceite atômico (accept_team_invitation)
-    Accept-->>Owner: 200 OK (Acesso liberado e redirecionamento para o painel)
-```
+| Requisito / Comportamento | Resultado Real GoTrue v2.197.0 | Evidência |
+| :--- | :--- | :--- |
+| `createUser` sem senha e não confirmado | Sucesso: `id` gerado, `confirmed_at = null` | Teste 1 em `platform-owner-auth-integration.test.ts` |
+| `generateLink(type: 'invite')` para usuário existente | Sucesso: emite `token_hash` e `type: 'invite'` | Teste 2 em `platform-owner-auth-integration.test.ts` |
+| Ausência de duplicação de usuário | Sucesso: `count(*) = 1` no PostgreSQL | Teste 2 em `platform-owner-auth-integration.test.ts` |
+| `verifyOtp` em cliente limpo | Sucesso: sessão emitida para `user.id` esperado | Teste 3 em `platform-owner-auth-integration.test.ts` |
+| Definição de senha via `updateUser` | Sucesso: grava bcrypt em `encrypted_password` | Teste 4 em `platform-owner-auth-integration.test.ts` |
+| Login posterior via `signInWithPassword` | Sucesso: autentica e emite sessão | Teste 4 em `platform-owner-auth-integration.test.ts` |
+| Integração completa com RPCs PostgreSQL | Sucesso: adquire lease, confirma e aceita vínculo | Teste 5 em `platform-owner-auth-integration.test.ts` |
+| Reenvio invalida link anterior | Sucesso: link anterior retorna HTTP 403 | Teste 6 em `platform-owner-auth-integration.test.ts` |
+| Sessão divergente rejeitada | Sucesso: aborta com `P0001`, vínculo inalterado | Teste 7 em `platform-owner-auth-integration.test.ts` |
 
 ---
 
-## 4. Próximo Passo Recomendado
+## 4. Próximo Pacote Previsto
 
-- **Validação Isolada do GoTrue Upstream:** Inicializar o Docker localmente para executar um teste com a imagem oficial do Supabase Auth (`supabase/gotrue`), submetendo um usuário previamente registrado e sem confirmação para registrar o comportamento primário com `type: 'invite'` vs `type: 'magiclink'`, habilitando em definitivo o modo validado no adaptador.
+- **Pacote:** Ensaio Ponta a Ponta do Onboarding de Primeiro Owner e Homologação de Staging.
+- **Alvo:** Aplicação das migrações da plataforma no ambiente de homologação remoto e validação do fluxo visual completo via navegador (criação de igreja → recebimento de convite → verificação OTP → definição de senha → acesso ao painel).
