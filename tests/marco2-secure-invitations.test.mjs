@@ -75,57 +75,67 @@ test("known accepted memberships receive a scoped conflict before invitation pre
 });
 
 test("accept endpoint delegates exactly one atomic invitation and returns generic failures", async () => {
-  const route = await source("src/app/api/auth/accept-invite/route.ts");
+  const [route, logic] = await Promise.all([
+    source("src/app/api/auth/accept-invite/route.ts"),
+    source("src/app/api/auth/accept-invite/logic.ts"),
+  ]);
 
-  assert.match(route, /accept_team_invitation/);
-  assert.match(route, /input_token_digest: tokenDigest/);
-  assert.match(route, /input_auth_user_id: user\.id/);
-  assert.doesNotMatch(route, /\.from\("church_memberships"\)/);
-  assert.doesNotMatch(route, /\.is\("accepted_at", null\)/);
-  assert.match(route, /Convite inválido ou indisponível\./);
-  assert.match(route, /Cache-Control": "no-store"/);
+  assert.match(route, /export async function POST\(/);
+  assert.match(route, /return handleAcceptInvite\(request\)/);
+
+  assert.match(logic, /accept_team_invitation/);
+  assert.match(logic, /input_token_digest: tokenDigest/);
+  assert.match(logic, /input_auth_user_id: user\.id/);
+  assert.doesNotMatch(logic, /\.from\("church_memberships"\)/);
+  assert.doesNotMatch(logic, /\.is\("accepted_at", null\)/);
+  assert.match(logic, /Convite inválido ou indisponível\./);
+  assert.match(logic, /Cache-Control": "no-store"/);
 });
 
 test("definitive invitation failures clear the hardened cookie", async () => {
-  const [route, page, callback] = await Promise.all([
+  const [route, logic, page, callback] = await Promise.all([
     source("src/app/api/auth/accept-invite/route.ts"),
+    source("src/app/api/auth/accept-invite/logic.ts"),
     source("src/app/aceitar-convite/page.tsx"),
     source("src/app/auth/invite/route.ts"),
   ]);
 
-  assert.match(route, /function clearInvitationCookie/);
-  assert.match(route, /\.\.\.getTeamInvitationCookieOptions\(\)[\s\S]*?maxAge: 0/);
+  assert.match(route, /return handleAcceptInvite\(request\)/);
+  assert.match(logic, /function clearInvitationCookie/);
+  assert.match(logic, /\.\.\.getTeamInvitationCookieOptions\(\)[\s\S]*?maxAge: 0/);
   assert.match(
-    route,
+    logic,
     /userError \|\| !user\)[\s\S]*?return genericFailure\(401, true\)/,
   );
-  assert.match(route, /!isValidTeamInvitationToken\(invitationToken\)[\s\S]*?genericFailure\(400, true\)/);
+  assert.match(logic, /!isValidTeamInvitationToken\(invitationToken\)[\s\S]*?genericFailure\(400, true\)/);
   assert.match(
-    route,
+    logic,
     /if \(!state\)[\s\S]*?return genericFailure\(400, true\)/,
   );
-  assert.match(route, /error\?\.code === "P0001"/);
-  assert.match(route, /!accepted\?\.accepted_membership_id[\s\S]*?genericFailure\(400, true\)/);
-  assert.match(route, /return clearInvitationCookie\(response\)/);
+  assert.match(logic, /error\?\.code === "P0001"/);
+  assert.match(logic, /!accepted\?\.accepted_membership_id[\s\S]*?genericFailure\(400, true\)/);
+  assert.match(logic, /return clearInvitationCookie\(response\)/);
   assert.match(page, /redirect\("\/auth\/invite"\)/);
   assert.match(callback, /rejectInvitation[\s\S]*?maxAge: 0/);
 });
 
 test("correctable and transient failures preserve the invitation cookie", async () => {
-  const [route, page] = await Promise.all([
+  const [route, logic, page] = await Promise.all([
     source("src/app/api/auth/accept-invite/route.ts"),
+    source("src/app/api/auth/accept-invite/logic.ts"),
     source("src/app/aceitar-convite/page.tsx"),
   ]);
 
-  assert.match(route, /displayName\.length < 3\) return genericFailure\(\)/);
-  assert.match(route, /password\.length < 8\) return genericFailure\(\)/);
-  assert.match(route, /if \(passwordError\) return genericFailure\(\)/);
+  assert.match(route, /return handleAcceptInvite\(request\)/);
+  assert.match(logic, /displayName\.length < 3\) return genericFailure\(\)/);
+  assert.match(logic, /password\.length < 8\) return genericFailure\(\)/);
+  assert.match(logic, /if \(passwordError\) return genericFailure\(\)/);
   assert.match(
-    route,
+    logic,
     /if \(stateError\)[\s\S]*?return genericFailure\(503\)/,
   );
   assert.match(
-    route,
+    logic,
     /isDefinitiveInvitationError\(acceptError\) \? 400 : 503[\s\S]*?isDefinitiveInvitationError\(acceptError\)/,
   );
   assert.match(page, /invitationStateUnavailable = true/);
@@ -148,15 +158,17 @@ test("invalid acceptance state clears through one server redirect without a loop
 });
 
 test("existing users keep their password while new users may define one", async () => {
-  const [adminRoute, acceptRoute, form] = await Promise.all([
+  const [adminRoute, acceptRoute, acceptLogic, form] = await Promise.all([
     source("src/app/api/admin/team/route.ts"),
     source("src/app/api/auth/accept-invite/route.ts"),
+    source("src/app/api/auth/accept-invite/logic.ts"),
     source("src/app/aceitar-convite/AcceptInviteForm.tsx"),
   ]);
 
   assert.match(adminRoute, /requiresPassword = false/);
-  assert.match(acceptRoute, /if \(state\.requires_password\)/);
-  assert.match(acceptRoute, /supabase\.auth\.updateUser/);
+  assert.match(acceptRoute, /return handleAcceptInvite\(request\)/);
+  assert.match(acceptLogic, /if \(state\.requires_password\)/);
+  assert.match(acceptLogic, /supabase\.auth\.updateUser/);
   assert.match(form, /\{requiresPassword && \(/);
   assert.doesNotMatch(adminRoute, /resetPasswordForEmail/);
 });
@@ -458,20 +470,26 @@ test("normalização ocorre antes da gravação do cookie", async () => {
 });
 
 test("conta errada continua impedida de aceitar", async () => {
-  const acceptRoute = await source("src/app/api/auth/accept-invite/route.ts");
+  const [acceptRoute, acceptLogic] = await Promise.all([
+    source("src/app/api/auth/accept-invite/route.ts"),
+    source("src/app/api/auth/accept-invite/logic.ts"),
+  ]);
 
-  assert.match(acceptRoute, /input_auth_user_id: user\.id/);
-  assert.match(acceptRoute, /accept_team_invitation/);
+  assert.match(acceptRoute, /export async function POST\(/);
+  assert.match(acceptRoute, /return handleAcceptInvite\(request\)/);
 
-  assert.match(acceptRoute, /diagnostic_stage: invalid_origin/);
-  assert.match(acceptRoute, /diagnostic_stage: missing_or_invalid_cookie/);
-  assert.match(acceptRoute, /diagnostic_stage: missing_session/);
-  assert.match(acceptRoute, /diagnostic_stage: rpc_failure/);
+  assert.match(acceptLogic, /input_auth_user_id: user\.id/);
+  assert.match(acceptLogic, /accept_team_invitation/);
 
-  assert.doesNotMatch(acceptRoute, /console\.error\([^)]*user\.email/);
-  assert.doesNotMatch(acceptRoute, /console\.error\([^)]*invitationToken/);
-  assert.doesNotMatch(acceptRoute, /console\.error\([^)]*request\.url/);
-  assert.doesNotMatch(acceptRoute, /console\.error\([^)]*cookieStore/);
+  assert.match(acceptLogic, /diagnostic_stage: invalid_origin/);
+  assert.match(acceptLogic, /diagnostic_stage: missing_or_invalid_cookie/);
+  assert.match(acceptLogic, /diagnostic_stage: missing_session/);
+  assert.match(acceptLogic, /diagnostic_stage: rpc_failure/);
+
+  assert.doesNotMatch(acceptLogic, /console\.error\([^)]*user\.email/);
+  assert.doesNotMatch(acceptLogic, /console\.error\([^)]*invitationToken/);
+  assert.doesNotMatch(acceptLogic, /console\.error\([^)]*request\.url/);
+  assert.doesNotMatch(acceptLogic, /console\.error\([^)]*cookieStore/);
 });
 
 test("admin page fetches team Auth emails with bounded concurrency, exact ids and fallbacks", async () => {
