@@ -2,76 +2,84 @@
 
 - **Data de Atualização:** 15 de outubro de 2026
 - **Branch de Trabalho:** `fase2j-validada`
-- **HEAD Base:** `9cf8d91c83d2b9ac00cfb387e7b6d7dc2b24f4e9`
-- **Escopo Desta Etapa:** Pacote — Validar Adaptador com Supabase Auth Real Local (`owner-auth-adapter.ts`, `tests/platform-owner-auth-integration.test.ts` e atualização documental em `PROJECT_STATE.md`)
+- **HEAD Base:** `a8c94f1d9e4a71c906d7c64b18f469fb49b2265b`
+- **Escopo Desta Etapa:** Pacote Vertical — Criação de Igreja e Convite do Primeiro Gestor (`src/app/api/platform/churches/`, `src/app/api/platform/churches/[churchId]/owner-invitation/resend/`, `src/app/platform/`, `tests/platform-church-creation-and-resend.test.ts` e documentação)
 
 ---
 
 ## 1. Visão Geral da Entrega
 
-Esta etapa comprovou empiricamente o comportamento do Supabase Auth (GoTrue) upstream em ambiente local descartável e isolado, habilitando em definitivo o modo comprovado `verified_invite` no adaptador do primeiro owner:
+Esta etapa entregou o fluxo vertical administrativo completo na camada de aplicação para que um operador ativo da plataforma crie uma igreja, gere o convite do primeiro gestor (owner) e execute o reenvio de convite quando permitido.
 
-1. **Infraestrutura Local Isolada Utilizada:**
-   - **GoTrue:** `public.ecr.aws/supabase/gotrue:v2.197.0` (porta `9999`, modo noop mailer local).
-   - **PostgreSQL:** `public.ecr.aws/supabase/postgres:17.11.0.004` (porta `54399`, rede isolada `mc-auth-test-net`).
-   - **Credenciais:** Chaves e segredos gerados exclusivamente em memória e locais; isolamento absoluto de segredos ou redes de produção.
+### Componentes Entregues:
 
-2. **Evidências Empíricas Comprovadas no GoTrue Real:**
-   - **Criação Prévia sem Senha:** `auth.admin.createUser({ email, email_confirm: false })` cria o usuário em `auth.users` com `confirmed_at = null` e senha não utilizável.
-   - **Geração de Link com `type: 'invite'`:**
-     - Ao contrário de suposições prévias de conflito, a engine GoTrue v2.197.0 **aceita** `generateLink({ type: 'invite', email })` para usuários já criados sem confirmação de e-mail e sem senha.
-     - Retorna `verification_type: "invite"`, `hashed_token` válido e `user.id` rigorosamente idêntico ao criado.
-     - **Ausência de Duplicação:** Comprovado via consulta direta ao banco que a contagem de registros em `auth.users` para o e-mail permanece estritamente igual a 1.
-   - **Autenticação em Cliente Limpo (`verifyOtp`):** `verifyOtp({ token_hash, type: 'invite' })` emitido em cliente novo sem cookies prévios autentica o usuário e emite sessão válida para o titular esperado.
-   - **Definição Inicial de Senha:** `updateUser({ password })` na sessão autenticada grava o hash bcrypt em `auth.users.encrypted_password`.
-   - **Login Posterior:** Cliente limpo efetua login subsequente com sucesso usando `signInWithPassword({ email, password })`.
-   - **Reenvio e Invalidação de Link:** A geração de um segundo link para o mesmo usuário invalida imediatamente o `token_hash` do primeiro link no GoTrue (retornando HTTP 403 `Email link is invalid or has expired`), mantendo apenas o mais recente ativo.
-   - **Sessão Divergente Bloqueada:** Usuário B autenticado tentando aceitar o convite de A é rejeitado pelo PostgreSQL com `P0001` (destinatário divergente), mantendo o vínculo intacto.
-
-3. **Habilitação do Modo Compatível no Adaptador (`owner-auth-adapter.ts`):**
-   - O adaptador `createOwnerAuthLinkGenerator` foi atualizado para adotar `mode: "verified_invite"` como padrão comprovado.
-   - Mantém suporte explícito a `mode: "blocked"` (para ambientes sem GoTrue configurado) e `mode: "verified_magiclink"`.
+1. **Rotas e Lógicas de API:**
+   - `POST /api/platform/churches`: Cria igreja via `onboardChurchWithOwnerAndDispatch`. Valida payload JSON, formato e limites de strings, e-mail do destinatário e proteção contra CSRF (verificação estrita de origem). Deriva a identidade do operador exclusivamente da sessão autenticada no servidor (`verifyPlatformOperator`), rejeitando qualquer injeção no payload.
+   - `GET /api/platform/churches`: Lista as igrejas criadas pela plataforma de forma sanitizada (sem dados sensíveis de credenciais/tokens), correlacionando igreja, onboarding, membership e status do despacho.
+   - `POST /api/platform/churches/[churchId]/owner-invitation/resend`: Reenvia convite para o primeiro gestor da igreja usando coordenação persistente (`resendOwnerInvitation`). Bloqueia com 409 caso a membership já esteja ativa (`already_accepted`), bloqueia em caso de lease/cooldown ativo (409/429) e proíbe reenvios paralelos.
+2. **Interface Administrativa da Plataforma:**
+   - `/platform`: Redireciona operadores para `/platform/churches`.
+   - `/platform/churches`: Página servidora protegida que verifica o operador ativo (`verifyPlatformOperator`), exibe feedback de acesso negado quando suspenso/não-operador e carrega as igrejas registradas.
+   - `PlatformChurchesManager.tsx`: Interface interativa (Client Component) que implementa:
+     - Criação de igreja com retenção e preservação da mesma chave de idempotência em caso de falha/timeout (evitando duplicações acidentais).
+     - Diferenciação visual transparente entre igreja criada, envio aceito pelo provedor de e-mail, envio não confirmado (timeout/resultado desconhecido) e reenvio bloqueado/em andamento.
+     - Botão de reenvio de convite com badges de status de despacho e bloqueio em caso de gestor já ativo.
+     - Proteção contra vazamento de tokens, senhas ou URLs brutas de convite na tela.
+3. **Suíte de Testes Automatizados:**
+   - `tests/platform-church-creation-and-resend.test.ts`: 15 cenários cobrindo autorização (anônimo, usuário comum, operador suspenso), CSRF/origem divergente, validações de payload, criação com despacho aceito, replay idempotente sem repetição de e-mail, falhas parciais tratadas com precisão, reenvio com substituição atômica de convite, reenvio bloqueado por membership aceita ou lease/cooldown, e listagem sanitizada.
 
 ---
 
-## 2. Diferenciação de Ambientes
+## 2. Esclarecimento Factual sobre Migrations do Repositório
 
-### Ambiente Local (100% Validado com Serviços Reais)
-- **Engine GoTrue:** GoTrue v2.197.0 via container Docker descartável local.
-- **Engine de Banco:** PostgreSQL 17.11 (WSL e container Docker local).
+Em relatórios intermediários anteriores, mencionou-se uma data preliminar hipotética (`20261015100000`) para a migration de coordenação de despacho. Conforme apurado e conferido diretamente nos arquivos do repositório:
+- **Migration real de coordenação de despacho:**
+  `supabase/migrations/20261013200000_platform_owner_invitation_dispatch_coordination.sql` (13 de outubro de 2026, 20:00:00).
+- **Migration de controle de senha inicial e retomada de aceite:**
+  `supabase/migrations/20261015110000_platform_initial_password_and_acceptance_resumption.sql` (15 de outubro de 2026, 11:00:00).
+
+Ambas estão versionadas, testadas com seus respectivos scripts SQL (`tests/*.sql`) e mantêm contratos preservados.
+
+---
+
+## 3. Diferenciação de Ambientes
+
+### Ambiente Local (100% Validado)
 - **Suítes de Testes Aprovadas (100% Pass):**
-  - `tests/platform-owner-auth-integration.test.ts`: **7/7 testes de integração reais aprovados** (com GoTrue e PostgreSQL reais).
-  - `tests/platform-owner-auth-adapter.test.ts`: **11/11 testes simulados e diagnósticos aprovados**.
-  - `tests/platform-owner-invitation-dispatch.test.ts`: **34/34 testes de coordenação e despacho aprovados**.
-  - `tests/platform-owner-accept-invite-identity.test.ts`: **13/13 testes de identidade e aceite aprovados**.
+  - `tests/platform-church-creation-and-resend.test.ts`: **15/15 testes aprovados**.
+  - `tests/platform-owner-auth-adapter.test.ts`: **11/11 testes aprovados**.
+  - `tests/platform-owner-invitation-dispatch.test.ts`: **34/34 testes aprovados**.
+  - `tests/platform-owner-accept-invite-identity.test.ts`: **13/13 testes aprovados**.
   - `tests/marco2-secure-invitations.test.mjs`: **26/26 testes aprovados**.
   - `tests/platform-initial-password-and-acceptance-resumption.sql`: **16/16 checks aprovados**.
   - `tests/platform-owner-invitation-dispatch-coordination.sql`: **14/14 checks aprovados**.
-- **Compilação e Tipagem:** `npm run build` aprovado sem erros (Next.js Turbopack).
+- **Qualidade de Código:**
+  - `npx eslint`: **0 erros, 0 warnings** em todos os arquivos novos e modificados.
+  - `npm run build`: **Next.js Turbopack build concluído com sucesso** (código 0, todas as rotas estáticas e dinâmicas geradas).
 
-### Ambiente Remoto / Produção (Pendente de Aplicação)
-- **Status das Migrações:** Migrações da plataforma (`20261012180000` a `20261015110000`) continuam pendentes de aplicação no banco remoto.
-- **Integração Externa:** Nenhuma chamada foi realizada ao Supabase Auth remoto ou Resend em produção.
+### Ambiente Remoto / Produção (Pendente de Homologação)
+- As migrations da plataforma (`20261012180000` a `20261015110000`) continuam pendentes de aplicação no Supabase remoto.
+- Nenhuma chamada a provedores externos (Resend de produção ou Auth remoto) foi efetuada durante esta validação local.
 
 ---
 
-## 3. Matriz de Rastreabilidade
+## 4. Matriz de Rastreabilidade
 
-| Requisito / Comportamento | Resultado Real GoTrue v2.197.0 | Evidência |
+| Requisito | Comportamento Implementado | Evidência de Teste |
 | :--- | :--- | :--- |
-| `createUser` sem senha e não confirmado | Sucesso: `id` gerado, `confirmed_at = null` | Teste 1 em `platform-owner-auth-integration.test.ts` |
-| `generateLink(type: 'invite')` para usuário existente | Sucesso: emite `token_hash` e `type: 'invite'` | Teste 2 em `platform-owner-auth-integration.test.ts` |
-| Ausência de duplicação de usuário | Sucesso: `count(*) = 1` no PostgreSQL | Teste 2 em `platform-owner-auth-integration.test.ts` |
-| `verifyOtp` em cliente limpo | Sucesso: sessão emitida para `user.id` esperado | Teste 3 em `platform-owner-auth-integration.test.ts` |
-| Definição de senha via `updateUser` | Sucesso: grava bcrypt em `encrypted_password` | Teste 4 em `platform-owner-auth-integration.test.ts` |
-| Login posterior via `signInWithPassword` | Sucesso: autentica e emite sessão | Teste 4 em `platform-owner-auth-integration.test.ts` |
-| Integração completa com RPCs PostgreSQL | Sucesso: adquire lease, confirma e aceita vínculo | Teste 5 em `platform-owner-auth-integration.test.ts` |
-| Reenvio invalida link anterior | Sucesso: link anterior retorna HTTP 403 | Teste 6 em `platform-owner-auth-integration.test.ts` |
-| Sessão divergente rejeitada | Sucesso: aborta com `P0001`, vínculo inalterado | Teste 7 em `platform-owner-auth-integration.test.ts` |
+| Autorização do Operador | Sessão do operador validada no servidor; anônimo = 401, comum/suspenso = 403 | Testes 1, 2, 3 e 9 em `platform-church-creation-and-resend.test.ts` |
+| Proteção CSRF / Origem | Cabeçalho `Origin` validado contra host canônico; divergência = 403 | Teste 4 em `platform-church-creation-and-resend.test.ts` |
+| Validação de Payload | Campos obrigatórios, limites de caracteres e regex de e-mail verificados | Teste 5 e 10 em `platform-church-creation-and-resend.test.ts` |
+| Idempotência e Retenção | Replay idempotente retorna 200 sem duplicar envio de e-mail; UI retém chave | Teste 7 em `platform-church-creation-and-resend.test.ts` |
+| Diferenciação de Estados | Distinção entre criação de igreja, envio aceito pelo provedor e timeout/unconfirmed | Teste 8 em `platform-church-creation-and-resend.test.ts` |
+| Reenvio Atômico | Invalida convite anterior, gera novo token e dispara despacho com coordenação | Teste 13 em `platform-church-creation-and-resend.test.ts` |
+| Bloqueio de Reenvio Já Aceito | Se a membership do gestor estiver ativa (`accepted`), retorna 409 | Teste 12 em `platform-church-creation-and-resend.test.ts` |
+| Bloqueio por Concorrência | Se houver lease ou cooldown ativo, retorna 409 ou 429 | Teste 14 em `platform-church-creation-and-resend.test.ts` |
+| Listagem Sanitizada | Dados sensíveis (senhas, tokens, hashes) omitidos na listagem e na UI | Teste 15 em `platform-church-creation-and-resend.test.ts` |
 
 ---
 
-## 4. Próximo Pacote Previsto
+## 5. Próximo Pacote Previsto
 
-- **Pacote:** Ensaio Ponta a Ponta do Onboarding de Primeiro Owner e Homologação de Staging.
-- **Alvo:** Aplicação das migrações da plataforma no ambiente de homologação remoto e validação do fluxo visual completo via navegador (criação de igreja → recebimento de convite → verificação OTP → definição de senha → acesso ao painel).
+- **Pacote:** Homologação Remota e Ensaio Visual Ponta a Ponta.
+- **Alvo:** Aplicação das migrations pendentes no ambiente remoto de staging/homologação e validação visual integrada do fluxo completo de criação de igreja, recebimento do convite do gestor, verificação OTP, definição inicial de senha e acesso ao painel administrativo da igreja.
