@@ -56,12 +56,15 @@ Esta etapa realizou a homologação visual e comportamental no navegador para o 
 
 ## 2. Diferenciação Factual entre Testes Reais e Simulados
 
-- **Testes com Navegador Real:**
-  - Executados diretamente no Google Chrome Headless 155.0 através de WebSocket e CDP, inspecionando estilos computados, métricas de viewport e renderização do DOM do Next.js em produção local.
-- **Testes Unitários / Lógica de Aplicação:**
-  - Executados via runners Node.js (`node:test` e `tsx`) validando os contratos de handlers, proxy, sanitização e mapeamento HTTP através de clientes simulados que respeitam estritamente as tipagens e retornos do PostgreSQL.
-- **Ambiente Docker / Supabase Local:**
-  - O daemon do Docker Desktop encontrava-se parado na máquina local (serviço requer privilégios elevados de inicialização). A infraestrutura de testes utilizou o binário nativo do Chrome e mocks de PostgreSQL com validação estrita de contratos.
+- **Navegador Real (Google Chrome via CDP):**
+  - **Navegação anônima e login**: Validação em navegador real da rota `/platform` redirecionando para `/platform/churches` (307), proteção de acesso anônimo com redirecionamento para `/entrar?redirectTo=/platform/churches`, presença e integridade dos inputs e botões no DOM de login, e adaptação responsiva de viewports (Desktop vs Mobile).
+- **Handlers com Supabase Simulado:**
+  - **Criação, reenvio e autorização**: Execução das lógicas de aplicação (`handleCreatePlatformChurch`, `handleResendOwnerInvitation`, `handleListPlatformChurches` e `proxy`) com clientes administrativos simulados que seguem rigorosamente os retornos e contratos das RPCs e tabelas do PostgreSQL.
+- **Navegador Autenticado Ponta a Ponta:**
+  - **Ainda pendente**: A validação visual ponta a ponta com sessão real de operador autenticado interagindo interativamente com o formulário `/platform/churches` e executando despachos em tempo real no navegador permanece pendente da disponibilização da infraestrutura completa de autenticação local ou do ambiente remoto de homologação.
+- **Infraestrutura Local e Ação Manual Necessária para o Docker:**
+  - O daemon do Docker Desktop no Windows requer elevação de privilégios para inicializar o serviço do sistema (`com.docker.service`).
+  - **Ação manual necessária**: Iniciar o **Docker Desktop** no Windows com privilégios de Administrador (ou executar `Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe" -Verb RunAs` aceitando o UAC do Windows) e aguardar o indicador de status exibir *Engine running*. Após essa inicialização manual única, os containers de teste (PostgreSQL e GoTrue) podem ser gerenciados normalmente via CLI sem nova elevação.
 
 ---
 

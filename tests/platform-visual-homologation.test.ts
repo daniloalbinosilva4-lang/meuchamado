@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
 import { NextRequest } from "next/server";
@@ -189,6 +189,16 @@ test("1. Navegador Real (Chrome CDP): Redirecionamento seguro de /platform e /pl
 
     ws.close();
   } finally {
+    try {
+      if (chromeProc.pid) {
+        spawnSync("taskkill", ["/pid", String(chromeProc.pid), "/T", "/F"], { stdio: "ignore" });
+      }
+    } catch {}
+    try {
+      if (nextProc.pid) {
+        spawnSync("taskkill", ["/pid", String(nextProc.pid), "/T", "/F"], { stdio: "ignore" });
+      }
+    } catch {}
     chromeProc.kill();
     nextProc.kill();
   }

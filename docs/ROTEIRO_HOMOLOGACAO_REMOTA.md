@@ -117,15 +117,35 @@ Com a conta do operador inicial em ambiente remoto:
 
 ---
 
-## 7. Limitações do Rollback de Banco de Dados
+## 7. Limitações do Rollback de Banco de Dados e Compatibilidade de Contrato
 
 > [!WARNING]
-> Migrations de banco de dados no PostgreSQL criam estruturas de dados e contratos que acumulam histórico de auditoria (`platform_church_owner_invitation_attempts`, `platform_church_owner_invitation_dispatches`, `team_invitation_initial_passwords`).
+> A migration `20261015110000_platform_initial_password_and_acceptance_resumption.sql` altera estruturalmente o contrato interno da RPC `accept_team_invitation` e da tabela `church_team_initial_password_intents`. Reverter apenas o código da aplicação sem reconciliação no banco **NÃO É TOTALMENTE COMPATÍVEL**.
 
-1. **Incompatibilidade de Rollback Destrutivo**:
-   - `DROP TABLE platform_church_onboardings` ou `DROP TABLE platform_church_owner_invitation_dispatches` após o início da operação destruirá registros históricos de auditoria de convites e desassociará vínculos criados.
-2. **Compatibilidade Retroativa (Backward Compatibility)**:
-   - As migrations foram desenhadas com colunas anuláveis ou com defaults seguros (`requires_password boolean default false`). Caso seja necessário reverter apenas o código da aplicação, a versão anterior do código continua compatível com as tabelas do banco de dados existente.
-3. **Procedimento em Caso de Rollback Forçado de Schema**:
-   - Rollbacks de schema nunca devem ser executados de forma automática.
-   - Devem ser conduzidos através de script reverso (`down.sql`) preparado especificamente, apenas se nenhuma igreja real tiver sido criada no período, ou mediante restauração do snapshot gerado no Passo 1 da Publicação.
+### 1. Incompatibilidade Concreta de Contrato na Reversão de Aplicação:
+- **Alteração em `accept_team_invitation`**: A nova versão da RPC consulta a tabela `church_team_initial_password_intents` e rejeita qualquer aceite (`raise exception 'invalid invitation'`) se o estado do vínculo for `in_progress` (tentativa em andamento com lease vigente) ou `unknown_outcome` (timeout ou resultado incerto da definição de senha).
+- **Comportamento da Versão Antiga da Aplicação**: A versão anterior do código não conhece a tabela de intents nem invoca as novas RPCs de controle (`platform_acquire_initial_password_attempt` e `platform_finalize_initial_password_attempt`).
+- **Impacto em Caso de Rollback Isolado da Aplicação**:
+  - Se um convite tiver um registro de intent em `in_progress` ou `unknown_outcome` (gerado enquanto a nova aplicação esteve no ar), a versão antiga da aplicação falhará permanentemente ao tentar aceitar o convite, pois não possui lógica para destravar, adquirir ou finalizar o intent, recebendo `invalid invitation` do PostgreSQL.
+  - Para convites sem registro de intent (ou com status `not_started`/`confirmed`), a versão antiga consegue chamar `accept_team_invitation`, mas atualizará senhas diretamente via Supabase Auth sem a proteção transacional de identidade e sem adquirir a trava de intent.
+
+### 2. Alternativas Seguras para Rollback ou Recuperação:
+Caso seja estritamente necessário reverter o deployment da aplicação para a versão anterior e a migration `20261015110000` já tiver sido aplicada no banco remoto:
+
+- **Alternativa A — Rollback Conjunto de Schema (Recomendado se o código for revertido)**:
+  Aplicar um script SQL corretivo que restaure a assinatura e o corpo de `accept_team_invitation` conforme definido na migration anterior (`20261013200000_platform_owner_invitation_dispatch_coordination.sql`), removendo a trava de bloqueio por `church_team_initial_password_intents`.
+- **Alternativa B — Desbloqueio Administrativo de Intents Órfãs**:
+  Se for mantido o schema `20261015110000`, deve-se executar uma consulta administrativa para reconciliar intents que possam ter ficado pendentes durante o deploy:
+  ```sql
+  -- Desbloquear intents pendentes para permitir que o fluxo legado conclua aceites
+  UPDATE public.church_team_initial_password_intents
+  SET state = 'confirmed',
+      updated_at = timezone('utc'::text, now())
+  WHERE state IN ('in_progress', 'unknown_outcome');
+  ```
+- **Alternativa C — Forward-Fix (Estratégia Preferencial)**:
+  Em caso de falha de interface ou de rotas, priorizar a publicação de um hotfix corretivo mantendo o código alinhado ao contrato da migration `20261015110000`, evitando retroceder a aplicação para um estado que desative as garantias de identidade pré-senha.
+
+### 3. Incompatibilidade de Rollback Destrutivo de Tabelas:
+- Executar `DROP TABLE platform_church_onboardings`, `platform_church_owner_invitation_dispatches` ou `church_team_initial_password_intents` destruirá irremediavelmente registros de auditoria e coordenação de convites já despachados.
+- Qualquer intervenção em dados deve ser feita via scripts de reconciliação ou restauração do snapshot prévio do banco.
