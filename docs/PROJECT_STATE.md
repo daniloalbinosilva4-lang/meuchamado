@@ -50,7 +50,7 @@ Esta etapa realizou a homologação visual e comportamental no navegador para o 
      - Procedimento SQL de bootstrap do operador inicial em `platform_operators`.
      - Ordem recomendada de publicação (backup -> migrations -> grants -> bootstrap -> deploy web -> smoke tests).
      - Critérios de aceite, aborto imediato e procedimento de recuperação.
-     - Limitações do rollback de banco de dados (preservação de histórico de auditoria e retrocompatibilidade).
+     - Estratégia conservadora de rollback (preservação de dados e proteções do banco, estados incertos bloqueados como fail-closed, reconciliação exclusivamente individual baseada em evidência e preferência por forward-fix).
 
 ---
 
