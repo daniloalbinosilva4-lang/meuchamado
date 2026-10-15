@@ -55,6 +55,39 @@ function getSafeInternalInviteRedirect(rawUrl: string | null): string | null {
   }
 }
 
+function getSafeInternalPlatformRedirect(rawUrl: string | null): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/\\") ||
+    trimmed.includes("\\") ||
+    trimmed.includes("://")
+  ) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(trimmed, "http://localhost");
+    if (parsed.origin !== "http://localhost") {
+      return null;
+    }
+
+    if (
+      parsed.pathname !== "/platform" &&
+      !parsed.pathname.startsWith("/platform/")
+    ) {
+      return null;
+    }
+
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return null;
+  }
+}
+
 function getRequestHost(request: NextRequest): string {
   return (
     request.headers
@@ -235,10 +268,17 @@ export async function proxy(request: NextRequest) {
       destinationUrl.pathname = parsedRedirect.pathname;
       destinationUrl.search = parsedRedirect.search;
     } else {
-      destinationUrl.pathname = hasPlatformAccess
-        ? "/central-pastoral"
-        : "/acesso-negado";
-      destinationUrl.search = "";
+      const safePlatformRedirect = getSafeInternalPlatformRedirect(rawRedirectTo);
+      if (safePlatformRedirect) {
+        const parsedRedirect = new URL(safePlatformRedirect, "http://localhost");
+        destinationUrl.pathname = parsedRedirect.pathname;
+        destinationUrl.search = parsedRedirect.search;
+      } else {
+        destinationUrl.pathname = hasPlatformAccess
+          ? "/central-pastoral"
+          : "/acesso-negado";
+        destinationUrl.search = "";
+      }
     }
 
     const redirectResponse = NextResponse.redirect(destinationUrl);

@@ -53,6 +53,51 @@ function generateIdempotencyKey(): string {
   return `onboard_${Date.now()}_${randomPart}`.slice(0, 64);
 }
 
+function getStatusBadge(dispatchStatus?: string) {
+  if (dispatchStatus === "accepted_by_provider") {
+    return (
+      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-100 text-emerald-800">
+        Aceito pelo Provedor
+      </span>
+    );
+  }
+  if (
+    dispatchStatus === "unknown_outcome" ||
+    dispatchStatus === "persistence_unconfirmed"
+  ) {
+    return (
+      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-amber-100 text-amber-800">
+        Não Confirmado
+      </span>
+    );
+  }
+  if (
+    dispatchStatus === "dispatch_in_flight" ||
+    dispatchStatus === "prepared"
+  ) {
+    return (
+      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-blue-100 text-blue-800">
+        Em Andamento
+      </span>
+    );
+  }
+  if (
+    dispatchStatus === "confirmed_failure" ||
+    dispatchStatus === "rate_limited"
+  ) {
+    return (
+      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-rose-100 text-rose-800">
+        Falha no Envio
+      </span>
+    );
+  }
+  return (
+    <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-gray-100 text-gray-700">
+      {dispatchStatus || "Desconhecido"}
+    </span>
+  );
+}
+
 export function PlatformChurchesManager({
   operatorEmail,
   initialChurches,
@@ -253,6 +298,20 @@ export function PlatformChurchesManager({
           message:
             data.message || data.error || "Não foi possível reenviar o convite.",
         });
+
+        if (data.error === "already_accepted") {
+          setChurches((prev) =>
+            prev.map((c) =>
+              c.churchId === church.churchId
+                ? {
+                    ...c,
+                    membershipStatus: "active",
+                    acceptedAt: c.acceptedAt || new Date().toISOString(),
+                  }
+                : c
+            )
+          );
+        }
       }
     } catch {
       setResendFeedback({
@@ -439,7 +498,7 @@ export function PlatformChurchesManager({
               </p>
             </div>
 
-            <div className="pt-2 flex items-center justify-between border-t border-gray-200">
+            <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-gray-200">
               <span className="text-[11px] text-gray-400 font-mono truncate max-w-xs">
                 Chave: {idempotencyKey.slice(0, 24)}...
               </span>
@@ -448,6 +507,7 @@ export function PlatformChurchesManager({
                 variant="primary"
                 size="md"
                 disabled={isSubmitting}
+                className="w-full sm:w-auto"
               >
                 {isSubmitting ? "Criando e Enviando..." : "Criar Igreja e Enviar Convite"}
               </Button>
@@ -486,7 +546,80 @@ export function PlatformChurchesManager({
             </Card>
           ) : (
             <div className="bg-white rounded-2xl border border-[#122B4A]/10 shadow-sm overflow-hidden">
-              <div className="overflow-x-auto">
+              {/* Visão Mobile: Cards Verticais Otimizados para Toque */}
+              <div className="block sm:hidden divide-y divide-gray-100">
+                {churches.map((church) => {
+                  const isAccepted = church.membershipStatus === "active";
+                  const isResending = resendingId === church.churchId;
+
+                  return (
+                    <div key={`mobile-${church.churchId}`} className="p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-sm text-[#122B4A]">
+                            {church.churchName}
+                          </div>
+                          <div className="text-[10px] text-gray-400 font-mono">
+                            ID: {church.churchId}
+                          </div>
+                        </div>
+                        {isAccepted ? (
+                          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-800">
+                            Ativo
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-yellow-100 text-yellow-800">
+                            Pendente
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="text-xs text-gray-600 bg-gray-50/70 p-2.5 rounded-lg border border-gray-100 space-y-1">
+                        <div>
+                          <strong className="text-gray-700">Primeiro Gestor:</strong> {church.displayName}
+                        </div>
+                        <div className="text-gray-500 truncate">
+                          {church.invitedEmail}
+                        </div>
+                        <div className="flex items-center gap-1.5 pt-1">
+                          <span className="text-[11px] text-gray-500">Despacho:</span>
+                          {getStatusBadge(church.dispatch?.status)}
+                        </div>
+                        <div className="text-[10px] text-gray-400 pt-0.5">
+                          Criado em: {new Date(church.createdAt).toLocaleDateString("pt-BR", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        {isAccepted ? (
+                          <span className="block text-center text-xs text-gray-400 italic py-1">
+                            Convite já aceito pelo gestor
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isResending}
+                            onClick={() => handleResend(church)}
+                            aria-label={`Reenviar convite para primeiro gestor de ${church.churchName}`}
+                            className="w-full py-2 px-3 rounded-lg text-xs font-semibold bg-[#122B4A]/10 text-[#122B4A] hover:bg-[#122B4A]/20 disabled:opacity-50 transition"
+                          >
+                            {isResending ? "Reenviando..." : "Reenviar Convite"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Visão Desktop: Tabela Completa */}
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left text-xs sm:text-sm">
                   <thead className="bg-[#122B4A]/5 text-[#122B4A] font-semibold uppercase tracking-wider text-[11px] border-b border-[#122B4A]/10">
                     <tr>
@@ -501,49 +634,7 @@ export function PlatformChurchesManager({
                   <tbody className="divide-y divide-gray-100">
                     {churches.map((church) => {
                       const isAccepted = church.membershipStatus === "active";
-                      const dispatchStatus = church.dispatch?.status;
                       const isResending = resendingId === church.churchId;
-
-                      let statusBadge = (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-gray-100 text-gray-700">
-                          {dispatchStatus || "Desconhecido"}
-                        </span>
-                      );
-
-                      if (dispatchStatus === "accepted_by_provider") {
-                        statusBadge = (
-                          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-100 text-emerald-800">
-                            Aceito pelo Provedor
-                          </span>
-                        );
-                      } else if (
-                        dispatchStatus === "unknown_outcome" ||
-                        dispatchStatus === "persistence_unconfirmed"
-                      ) {
-                        statusBadge = (
-                          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-amber-100 text-amber-800">
-                            Não Confirmado
-                          </span>
-                        );
-                      } else if (
-                        dispatchStatus === "dispatch_in_flight" ||
-                        dispatchStatus === "prepared"
-                      ) {
-                        statusBadge = (
-                          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-blue-100 text-blue-800">
-                            Em Andamento
-                          </span>
-                        );
-                      } else if (
-                        dispatchStatus === "confirmed_failure" ||
-                        dispatchStatus === "rate_limited"
-                      ) {
-                        statusBadge = (
-                          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-rose-100 text-rose-800">
-                            Falha no Envio
-                          </span>
-                        );
-                      }
 
                       return (
                         <tr key={church.churchId} className="hover:bg-gray-50/50">
@@ -570,7 +661,7 @@ export function PlatformChurchesManager({
                               </span>
                             )}
                           </td>
-                          <td className="px-4 py-3">{statusBadge}</td>
+                          <td className="px-4 py-3">{getStatusBadge(church.dispatch?.status)}</td>
                           <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">
                             {new Date(church.createdAt).toLocaleDateString("pt-BR", {
                               day: "2-digit",
@@ -590,6 +681,7 @@ export function PlatformChurchesManager({
                                 type="button"
                                 disabled={isResending}
                                 onClick={() => handleResend(church)}
+                                aria-label={`Reenviar convite para primeiro gestor de ${church.churchName}`}
                                 className="px-3 py-1 rounded-lg text-xs font-semibold bg-[#122B4A]/10 text-[#122B4A] hover:bg-[#122B4A]/20 disabled:opacity-50 transition"
                               >
                                 {isResending ? "Reenviando..." : "Reenviar Convite"}

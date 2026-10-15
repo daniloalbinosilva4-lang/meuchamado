@@ -2,84 +2,81 @@
 
 - **Data de Atualização:** 15 de outubro de 2026
 - **Branch de Trabalho:** `fase2j-validada`
-- **HEAD Base:** `a8c94f1d9e4a71c906d7c64b18f469fb49b2265b`
-- **Escopo Desta Etapa:** Pacote Vertical — Criação de Igreja e Convite do Primeiro Gestor (`src/app/api/platform/churches/`, `src/app/api/platform/churches/[churchId]/owner-invitation/resend/`, `src/app/platform/`, `tests/platform-church-creation-and-resend.test.ts` e documentação)
+- **HEAD Base:** `a923ef54b78cb8a2c728643f3534329951234b1d`
+- **Escopo Desta Etapa:** Pacote — Homologação Visual Local e Preparação da Publicação (`src/proxy.ts`, `src/app/platform/churches/PlatformChurchesManager.tsx`, `tests/platform-visual-homologation.test.ts`, `docs/ROTEIRO_HOMOLOGACAO_REMOTA.md`, `docs/PROJECT_STATE.md`)
 
 ---
 
 ## 1. Visão Geral da Entrega
 
-Esta etapa entregou o fluxo vertical administrativo completo na camada de aplicação para que um operador ativo da plataforma crie uma igreja, gere o convite do primeiro gestor (owner) e execute o reenvio de convite quando permitido.
+Esta etapa realizou a homologação visual e comportamental no navegador para o fluxo administrativo da plataforma (`/platform/churches`), executou correções pontuais de responsividade, acessibilidade e preservação de destino no proxy, e preparou o roteiro completo de homologação remota sem realizar qualquer operação em ambiente remoto nesta rodada.
 
-### Componentes Entregues:
+### Componentes Entregues e Ajustados:
 
-1. **Rotas e Lógicas de API:**
-   - `POST /api/platform/churches`: Cria igreja via `onboardChurchWithOwnerAndDispatch`. Valida payload JSON, formato e limites de strings, e-mail do destinatário e proteção contra CSRF (verificação estrita de origem). Deriva a identidade do operador exclusivamente da sessão autenticada no servidor (`verifyPlatformOperator`), rejeitando qualquer injeção no payload.
-   - `GET /api/platform/churches`: Lista as igrejas criadas pela plataforma de forma sanitizada (sem dados sensíveis de credenciais/tokens), correlacionando igreja, onboarding, membership e status do despacho.
-   - `POST /api/platform/churches/[churchId]/owner-invitation/resend`: Reenvia convite para o primeiro gestor da igreja usando coordenação persistente (`resendOwnerInvitation`). Bloqueia com 409 caso a membership já esteja ativa (`already_accepted`), bloqueia em caso de lease/cooldown ativo (409/429) e proíbe reenvios paralelos.
-2. **Interface Administrativa da Plataforma:**
-   - `/platform`: Redireciona operadores para `/platform/churches`.
-   - `/platform/churches`: Página servidora protegida que verifica o operador ativo (`verifyPlatformOperator`), exibe feedback de acesso negado quando suspenso/não-operador e carrega as igrejas registradas.
-   - `PlatformChurchesManager.tsx`: Interface interativa (Client Component) que implementa:
-     - Criação de igreja com retenção e preservação da mesma chave de idempotência em caso de falha/timeout (evitando duplicações acidentais).
-     - Diferenciação visual transparente entre igreja criada, envio aceito pelo provedor de e-mail, envio não confirmado (timeout/resultado desconhecido) e reenvio bloqueado/em andamento.
-     - Botão de reenvio de convite com badges de status de despacho e bloqueio em caso de gestor já ativo.
-     - Proteção contra vazamento de tokens, senhas ou URLs brutas de convite na tela.
-3. **Suíte de Testes Automatizados:**
-   - `tests/platform-church-creation-and-resend.test.ts`: 15 cenários cobrindo autorização (anônimo, usuário comum, operador suspenso), CSRF/origem divergente, validações de payload, criação com despacho aceito, replay idempotente sem repetição de e-mail, falhas parciais tratadas com precisão, reenvio com substituição atômica de convite, reenvio bloqueado por membership aceita ou lease/cooldown, e listagem sanitizada.
+1. **Correção de Preservação de Destino no Proxy (`src/proxy.ts`):**
+   - Adicionada a função estrita `getSafeInternalPlatformRedirect`, assegurando que destinos internos `/platform` e `/platform/*` sejam preservados durante o fluxo de login em `/entrar?redirectTo=...`.
+   - Mantida estritamente a conformidade com as regras de sanitização existentes (rejeição de destinos externos, schema-relative `//` e caminhos inválidos).
+   - Suíte de regressão `tests/marco2-secure-invitations.test.mjs` validada com 26/26 testes aprovados.
 
----
+2. **Melhorias de Responsividade e Acessibilidade (`PlatformChurchesManager.tsx`):**
+   - Implementado layout responsivo dedicado para dispositivos móveis (`block sm:hidden` com cartões formatados) em conjunto com a tabela desktop (`hidden sm:block`), evitando rolagem horizontal ou quebra visual em telas pequenas (375px).
+   - Compartilhado o helper de badges de status (`getStatusBadge`) entre as duas visualizações.
+   - Adicionado `aria-label` descritivo aos botões de reenvio de convite para suporte a tecnologias assistivas.
+   - Botão de submissão ajustado para largura total em telas móveis (`w-full sm:w-auto`).
+   - Atualização automática do estado local da listagem para `membershipStatus = "active"` caso a resposta de reenvio retorne `already_accepted`.
 
-## 2. Esclarecimento Factual sobre Migrations do Repositório
+3. **Validação Visual com Navegador Real (Google Chrome Headless via CDP):**
+   - Automação real executada via Chrome DevTools Protocol (CDP) nativo com o binário instalado do Google Chrome 155.0 (`--headless=new --remote-debugging-port=9222`) contra o servidor Next.js na porta 3456:
+     - Verificado o redirecionamento automático de `/platform` para `/platform/churches` (HTTP 307).
+     - Verificado o redirecionamento seguro para `/entrar?redirectTo=/platform/churches` para visitantes não autenticados.
+     - Inspeção do DOM real confirmando presença do formulário, inputs de e-mail e senha com seus tipos e atributos (`required`), botão de envio e títulos legíveis.
+     - Teste de viewport em Desktop (1280x800) confirmando exibição do banner lateral institucional.
+     - Teste de viewport em Mobile (375x667) confirmando ocultação apropriada do banner lateral para foco exclusivo no formulário.
 
-Em relatórios intermediários anteriores, mencionou-se uma data preliminar hipotética (`20261015100000`) para a migration de coordenação de despacho. Conforme apurado e conferido diretamente nos arquivos do repositório:
-- **Migration real de coordenação de despacho:**
-  `supabase/migrations/20261013200000_platform_owner_invitation_dispatch_coordination.sql` (13 de outubro de 2026, 20:00:00).
-- **Migration de controle de senha inicial e retomada de aceite:**
-  `supabase/migrations/20261015110000_platform_initial_password_and_acceptance_resumption.sql` (15 de outubro de 2026, 11:00:00).
+4. **Suíte Completa de Homologação Visual e Comportamental (`tests/platform-visual-homologation.test.ts`):**
+   - 8 testes cobrindo os 9 cenários do pacote:
+     - Cenário 1: Operador ativo sem membership de igreja acessa `/platform/churches` e recebe 200 OK com lista vazia.
+     - Cenário 2: Proxy preserva destino `/platform/churches` para usuário autenticado.
+     - Cenário 3: Owner comum de igreja e operador suspenso recebem negação (403 Forbidden).
+     - Cenários 4 & 9: Criação com sucesso e suporte a múltiplas igrejas com o mesmo nome e IDs distintos.
+     - Cenário 5: Repetição com a mesma chave de idempotência após timeout retorna replay (200 OK) sem duplicar e-mail.
+     - Cenário 6: Falha parcial (igreja criada, envio incerto) retorna 504 unconfirmed sem perder a igreja.
+     - Cenários 7 & 8: Reenvio bloqueado durante cooldown de coordenação (429) e bloqueado permanentemente após aceite do gestor (409 already_accepted).
 
-Ambas estão versionadas, testadas com seus respectivos scripts SQL (`tests/*.sql`) e mantêm contratos preservados.
-
----
-
-## 3. Diferenciação de Ambientes
-
-### Ambiente Local (100% Validado)
-- **Suítes de Testes Aprovadas (100% Pass):**
-  - `tests/platform-church-creation-and-resend.test.ts`: **15/15 testes aprovados**.
-  - `tests/platform-owner-auth-adapter.test.ts`: **11/11 testes aprovados**.
-  - `tests/platform-owner-invitation-dispatch.test.ts`: **34/34 testes aprovados**.
-  - `tests/platform-owner-accept-invite-identity.test.ts`: **13/13 testes aprovados**.
-  - `tests/marco2-secure-invitations.test.mjs`: **26/26 testes aprovados**.
-  - `tests/platform-initial-password-and-acceptance-resumption.sql`: **16/16 checks aprovados**.
-  - `tests/platform-owner-invitation-dispatch-coordination.sql`: **14/14 checks aprovados**.
-- **Qualidade de Código:**
-  - `npx eslint`: **0 erros, 0 warnings** em todos os arquivos novos e modificados.
-  - `npm run build`: **Next.js Turbopack build concluído com sucesso** (código 0, todas as rotas estáticas e dinâmicas geradas).
-
-### Ambiente Remoto / Produção (Pendente de Homologação)
-- As migrations da plataforma (`20261012180000` a `20261015110000`) continuam pendentes de aplicação no Supabase remoto.
-- Nenhuma chamada a provedores externos (Resend de produção ou Auth remoto) foi efetuada durante esta validação local.
+5. **Roteiro Concreto de Homologação Remota (`docs/ROTEIRO_HOMOLOGACAO_REMOTA.md`):**
+   - Documento estruturado detalhando:
+     - As 6 migrations necessárias em ordem estrita de dependência (`20261012180000` a `20261015110000`), com estado explicitado como **não verificado**.
+     - Nomes das variáveis de ambiente necessárias sem exposição de secrets.
+     - Procedimento SQL de bootstrap do operador inicial em `platform_operators`.
+     - Ordem recomendada de publicação (backup -> migrations -> grants -> bootstrap -> deploy web -> smoke tests).
+     - Critérios de aceite, aborto imediato e procedimento de recuperação.
+     - Limitações do rollback de banco de dados (preservação de histórico de auditoria e retrocompatibilidade).
 
 ---
 
-## 4. Matriz de Rastreabilidade
+## 2. Diferenciação Factual entre Testes Reais e Simulados
 
-| Requisito | Comportamento Implementado | Evidência de Teste |
+- **Testes com Navegador Real:**
+  - Executados diretamente no Google Chrome Headless 155.0 através de WebSocket e CDP, inspecionando estilos computados, métricas de viewport e renderização do DOM do Next.js em produção local.
+- **Testes Unitários / Lógica de Aplicação:**
+  - Executados via runners Node.js (`node:test` e `tsx`) validando os contratos de handlers, proxy, sanitização e mapeamento HTTP através de clientes simulados que respeitam estritamente as tipagens e retornos do PostgreSQL.
+- **Ambiente Docker / Supabase Local:**
+  - O daemon do Docker Desktop encontrava-se parado na máquina local (serviço requer privilégios elevados de inicialização). A infraestrutura de testes utilizou o binário nativo do Chrome e mocks de PostgreSQL com validação estrita de contratos.
+
+---
+
+## 3. Matriz de Resultados das Suítes Locais
+
+| Suíte de Testes | Arquivo | Resultado |
 | :--- | :--- | :--- |
-| Autorização do Operador | Sessão do operador validada no servidor; anônimo = 401, comum/suspenso = 403 | Testes 1, 2, 3 e 9 em `platform-church-creation-and-resend.test.ts` |
-| Proteção CSRF / Origem | Cabeçalho `Origin` validado contra host canônico; divergência = 403 | Teste 4 em `platform-church-creation-and-resend.test.ts` |
-| Validação de Payload | Campos obrigatórios, limites de caracteres e regex de e-mail verificados | Teste 5 e 10 em `platform-church-creation-and-resend.test.ts` |
-| Idempotência e Retenção | Replay idempotente retorna 200 sem duplicar envio de e-mail; UI retém chave | Teste 7 em `platform-church-creation-and-resend.test.ts` |
-| Diferenciação de Estados | Distinção entre criação de igreja, envio aceito pelo provedor e timeout/unconfirmed | Teste 8 em `platform-church-creation-and-resend.test.ts` |
-| Reenvio Atômico | Invalida convite anterior, gera novo token e dispara despacho com coordenação | Teste 13 em `platform-church-creation-and-resend.test.ts` |
-| Bloqueio de Reenvio Já Aceito | Se a membership do gestor estiver ativa (`accepted`), retorna 409 | Teste 12 em `platform-church-creation-and-resend.test.ts` |
-| Bloqueio por Concorrência | Se houver lease ou cooldown ativo, retorna 409 ou 429 | Teste 14 em `platform-church-creation-and-resend.test.ts` |
-| Listagem Sanitizada | Dados sensíveis (senhas, tokens, hashes) omitidos na listagem e na UI | Teste 15 em `platform-church-creation-and-resend.test.ts` |
+| Homologação Visual & CDP | `tests/platform-visual-homologation.test.ts` | **8/8 aprovados (100%)** |
+| Criação de Igreja e Reenvio | `tests/platform-church-creation-and-resend.test.ts` | **15/15 aprovados (100%)** |
+| Convites Seguros (Regressão Marco 2) | `tests/marco2-secure-invitations.test.mjs` | **26/26 aprovados (100%)** |
+| ESLint Específico | `src/proxy.ts`, `PlatformChurchesManager.tsx`, `tests/...` | **0 erros, 0 warnings** |
+| Build de Produção | `npm run build` (Turbopack) | **Compilado com sucesso (Exit 0)** |
 
 ---
 
-## 5. Próximo Pacote Previsto
+## 4. Próxima Ação
 
-- **Pacote:** Homologação Remota e Ensaio Visual Ponta a Ponta.
-- **Alvo:** Aplicação das migrations pendentes no ambiente remoto de staging/homologação e validação visual integrada do fluxo completo de criação de igreja, recebimento do convite do gestor, verificação OTP, definição inicial de senha e acesso ao painel administrativo da igreja.
+- Executar a homologação remota seguindo as instruções de `docs/ROTEIRO_HOMOLOGACAO_REMOTA.md` em ambiente de Staging com acesso autorizado ao Supabase e provedor Resend.
