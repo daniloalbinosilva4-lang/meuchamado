@@ -110,14 +110,18 @@ Esta etapa concluiu a homologação ponta a ponta em navegador real (Google Chro
 - **Preflight Remoto (Strictly Read-Only)**:
   - **Identidade do Projeto**: Confirmada referência `tzhtvtgzxlfdmeupcgpg` (`Meu Chamado`, `https://tzhtvtgzxlfdmeupcgpg.supabase.co`).
   - **Status de Conexão Direta ao Banco Remoto**: Bloqueada / Indisponível no ambiente de execução. Não há `DATABASE_URL`, `SUPABASE_DB_PASSWORD` ou token administrativo CLI (`SUPABASE_ACCESS_TOKEN`) configurados no ambiente local. Conforme protocolo fail-closed, nenhuma credencial sensível foi solicitada em texto e nenhum contorno de segurança foi tentado.
-  - **Inspeção Estrutural via Catálogos / Dump Remoto Autorizado (`schema_remoto.sql`)**:
-    - **Histórico de Migrations**: As 6 migrations da plataforma (`20261012180000` a `20261015110000`) ainda não foram aplicadas remotamente (nenhum objeto `platform_*` preexistente).
-    - **Tabelas Dependentes**: Confirmada existência e conformidade estrutural de `public.churches`, `public.church_memberships`, `public.church_team_invitations`, `public.church_team_audit_logs` e `auth.users`.
-    - **Unicidade de `church_memberships(id, church_id)`**: Confirmada presença da constraint `church_memberships_id_church_unique` (`UNIQUE (id, church_id)`), necessária para as FKs compostas das migrations 2, 5 e 6.
-    - **Extensões e UUID**: `gen_random_uuid()` disponível e operacional no PostgreSQL 17 remoto.
-    - **Owners e Permissões**: Tabelas e funções no schema `public` pertencem ao role `postgres`.
-    - **RLS**: Todas as tabelas dependentes possuem RLS habilitada; novas tabelas da plataforma aplicam `ENABLE ROW LEVEL SECURITY` e `FORCE ROW LEVEL SECURITY`.
-    - **Assinaturas de RPCs**: Assinaturas de `accept_team_invitation`, `create_or_replace_team_invitation` e `prepare_team_invitation` preservam total compatibilidade reversa com chamadores existentes.
+  - **Evidências Comprovadas do Baseline de Referência (`schema_remoto.sql`)**:
+    - **Tabelas Dependentes**: Comprovada a presença e conformidade estrutural de `public.churches`, `public.church_memberships`, `public.church_team_invitations`, `public.church_team_audit_logs` e `auth.users`.
+    - **Unicidade de `church_memberships(id, church_id)`**: Comprovada a existência da constraint `church_memberships_id_church_unique` (`UNIQUE (id, church_id)`), necessária para as chaves estrangeiras compostas das migrations 2, 5 e 6.
+    - **Extensões e UUID**: `gen_random_uuid()` disponível e utilizado no PostgreSQL 17.
+    - **Owners e RLS**: Tabelas de domínio pertencem a `postgres` e possuem RLS ativada.
+  - **Validação do Estado Remoto ao Vivo (Script de Preflight)**:
+    - Conforme diretriz de rigor técnico, não se afirma a ausência ou presença de objetos na base remota atual exclusivamente com base em arquivos locais.
+    - Foi elaborado o script SQL de diagnóstico estritamente read-only [`scripts/preflight-remoto-fase2j.sql`](file:///C:/Projetos/Meu-Chamado-Codex/scripts/preflight-remoto-fase2j.sql), pronto para execução no SQL Editor do Supabase Dashboard.
+    - O script audita em tempo real: histórico em `supabase_migrations.schema_migrations`, detecção de colisões para as 5 tabelas e 14 RPCs da plataforma, validação de constraints, integridade de `auth.users` e verificação de privilégios da sessão.
+  - **Privilégios Necessários para Execução Futura**:
+    - **Privilégios Efetivos Necessários**: O executor das migrations deve atuar como owner do schema `public` / role `postgres` (ou `supabase_admin`), possuindo privilégios para executar DDL (`CREATE TABLE`, `CREATE FUNCTION`), alterar ownership (`ALTER ... OWNER TO postgres`), gerenciar RLS (`ENABLE/FORCE ROW LEVEL SECURITY`) e conceder/revogar privilégios (`GRANT/REVOKE ... TO service_role`).
+    - **Privilégios Pendentes de Comprovação**: O papel efetivo da sessão remota e a confirmação de superuser/ownership dependem da execução da Seção 1 do script de diagnóstico no SQL Editor do Supabase.
 - **Validação da Estratégia de Implantação e Rollback**:
   - Sequência estrita validada: `20261012180000` -> `20261012193000` -> `20261012213000` -> `20261012220000` -> `20261013200000` -> `20261015110000`.
   - Plano de recuperação conservador pós-migration 6 (fail-closed, sem downgrade de RPC que retire validações de identidade pré-senha, sem updates massivos de status incerto e preferência por forward-fix) ratificado.
