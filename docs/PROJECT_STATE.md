@@ -2,8 +2,8 @@
 
 - **Data de Atualização:** 16 de outubro de 2026
 - **Branch de Trabalho:** `fase2j-validada`
-- **HEAD Base:** `71a12079c6563c631e8395a126d40fb1758c9735`
-- **Escopo Desta Etapa:** Pacote — Consolidação final do preflight remoto, saneamento e checklist de implantação (Fase 2J) (`docs/ROTEIRO_HOMOLOGACAO_REMOTA.md`, `docs/PROJECT_STATE.md`, `scripts/preflight-remoto-fase2j.sql`)
+- **HEAD Base:** `a43b395d985a6ff1a052e448b1d9bf16c87cfd72`
+- **Escopo Desta Etapa:** Pacote de Preparação Operacional para Produção (Fase 2J) (`docs/ROTEIRO_HOMOLOGACAO_REMOTA.md`, `docs/PROJECT_STATE.md`)
 
 ---
 
@@ -139,3 +139,63 @@ Esta etapa concluiu a homologação ponta a ponta em navegador real (Google Chro
   6. **Contingência Conservadora (Fail-Closed)**:
      - Nunca descartar tabelas de auditoria e intents (`platform_church_onboardings`, `platform_church_owner_invitation_dispatches`, `church_team_initial_password_intents`).
      - Em caso de instabilidade na aplicação após a migration 6, não executar rollback para versões legadas do código que desconsiderem os intents de senha (o que bloquearia convites pendentes com `invalid invitation`); priorizar *forward-fix* ou interrupção momentânea da rota na aplicação preservando as travas no banco.
+
+---
+
+## 8. Pacote de Preparação Operacional para Produção — 16 de outubro de 2026
+
+### 8.1 Investigação de Backup e Recuperação (Supabase `tzhtvtgzxlfdmeupcgpg`)
+- **Limitação de Acesso Read-Only via SQL/Local**: O catálogo interno do PostgreSQL e o endpoint PostgREST não expõem o status dos backups físicos/lógicos automatizados do Supabase (gerenciados no nível da infraestrutura da AWS / Supabase Management API). Sem credencial administrativa da Management API no ambiente local, não é possível comprovar programaticamente a frequência, retenção ou presença de PITR (Point-in-Time Recovery).
+- **Bloqueio Identificado**: Impossibilidade de atestar programaticamente a disponibilidade e integridade do backup prévio sem acesso ao painel web do Supabase.
+- **Procedimento Obrigatório de Conferência Manual e Salvaguarda**:
+  1. Acessar `https://supabase.com/dashboard/project/tzhtvtgzxlfdmeupcgpg/settings/database`.
+  2. Localizar a seção **Database > Backups**.
+  3. Verificar se o plano do projeto possui PITR ou backups diários automáticos ativos.
+  4. **Ação Pré-Deploy Mandatória**: Acionar o botão **Take backup** imediatamente antes de iniciar a janela de publicação, anotando o ID/timestamp gerado.
+- **Procedimentos e Limitações de Recuperação**:
+  - Restauração de snapshot no Supabase substitui a base de dados pelo estado do snapshot; dados gerados após o snapshot são perdidos caso o PITR não esteja contratado/ativo.
+  - Usuários em `auth.users` e seus vínculos de identidade são restaurados no snapshot do banco, mas sessões JWT ativas e tokens emitidos no interim podem requerer reautenticação.
+  - Arquivos em buckets do Supabase Storage não são restaurados por snapshots do banco de dados (restauração restrita aos metadados relacionais).
+  - Preservação estrita: Em nenhuma hipótese aplicar comandos `DROP` em tabelas de auditoria (`platform_church_owner_invitation_dispatches`, `church_team_audit_logs`) ou intents (`church_team_initial_password_intents`).
+
+### 8.2 Análise de Compatibilidade Banco vs. Aplicação
+- **Comparativo de Código**: Versão atualmente publicada em produção (`8d3d57e8bfa50c3110b9eb043e586f89f9b746f9`) versus branch `fase2j-validada` (`HEAD`).
+- **Incompatibilidade Bidirecional Identificada**:
+  1. *Aplicação Nova com Banco Antigo*: O código de `fase2j-validada` invoca rotas de servidor e RPCs inexistentes no banco atual (`platform_onboard_church_with_owner`, `platform_claim_owner_invitation_dispatch_lease`, `platform_get_team_invitation_resumption_state`). O deploy prévio da aplicação geraria erros HTTP 500 fatais em `/platform/churches` e nas rotas de convite.
+  2. *Banco Novo com Aplicação Antiga*: A migration 6 (`20261015110000`) reforça a RPC `accept_team_invitation` para exigir integridade de senha inicial (`church_team_initial_password_intents`). Se as migrations forem aplicadas antes do deploy, convites criados sob o fluxo legado poderão falhar no momento do aceite até que a nova aplicação esteja ativa no ar.
+- **Sequência Operacional Mandatória (Janela Atômica de Manutenção)**:
+  1. Executar snapshot manual no Supabase Dashboard.
+  2. Aplicar as 6 migrations sequencialmente no banco.
+  3. Inserir manualmente os registros em `supabase_migrations.schema_migrations` (se executado via SQL Editor).
+  4. Executar o bootstrap do primeiro operador em `platform_operators`.
+  5. Acionar imediatamente o deploy do frontend na Vercel (`fase2j-validada`).
+  6. Executar smoke tests no navegador e liberar o tráfego regular.
+- **Impacto em Dispositivos Móveis (Android / iOS)**:
+  - As 6 migrations preservam a compatibilidade estrita das tabelas e colunas consumidas por eventuais clientes mobile (`people`, `church_memberships`, `next_steps`, etc.).
+  - Os novos recursos (`platform_*`) são restritos à administração web. Impacto em apps móveis: **Nenhum (impacto zero / sem quebra)**.
+
+### 8.3 Auditoria de Segredos e Variáveis de Ambiente
+- **Isolamento de Segredos de Servidor**:
+  - Validado via teste automatizado `tests/next-config-secrets.test.mjs` (aprovado 1/1): `next.config.ts` não expõe nem injeta credenciais administrativas (`SUPABASE_SECRET_KEY`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`) no bundle do cliente.
+  - Arquivos de infraestrutura e serviços utilizam `import "server-only";`, impedindo empacotamento indevido no lado cliente.
+- **Variáveis de Ambiente Necessárias em Produção (Vercel)**:
+  - `NEXT_PUBLIC_SUPABASE_URL`: URL canônica do projeto Supabase (`https://tzhtvtgzxlfdmeupcgpg.supabase.co`).
+  - `NEXT_PUBLIC_SUPABASE_ANON_KEY`: Chave anônima pública.
+  - `SUPABASE_SECRET_KEY`: Chave de serviço administrativa (`service_role`).
+  - `RESEND_API_KEY`: Chave de API para envio transacional de e-mails de convite.
+  - `RESEND_FROM_EMAIL`: Remetente autorizado (ex: `Meu Chamado <contato@meuchamado.org>`).
+
+### 8.4 Critérios Formais de GO / NO-GO
+- **Critérios GO**:
+  1. Confirmação visual no Supabase Dashboard de snapshot manual bem-sucedido com timestamp registrado.
+  2. Validação unânime de que o projeto remoto é `tzhtvtgzxlfdmeupcgpg`.
+  3. Variáveis de ambiente conferidas no painel da Vercel.
+  4. Janela de baixo tráfego agendada e operador disponível.
+- **Critérios NO-GO**:
+  1. Ausência de confirmação do backup no Supabase.
+  2. Qualquer erro ou divergência durante a aplicação sequencial das migrations.
+  3. Falha na autenticação do operador após o deploy.
+
+### 8.5 Parecer Técnico Operacional: APTO COM RESSALVAS
+- O projeto e a documentação estão tecnicamente preparados para a implantação das 6 migrations da Fase 2J.
+- A ressalva decorre da impossibilidade de validar o backup do banco de dados por via programática read-only, tornando indispensável a verificação manual no Supabase Dashboard e o disparo de um snapshot manual prévio como condição bloqueante para o GO.

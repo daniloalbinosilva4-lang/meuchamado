@@ -58,25 +58,107 @@ WHERE auth_user_id = '<UUID_DO_USUARIO_EM_AUTH_USERS>';
 
 ---
 
-## 4. Ordem Recomendada de Publicação e Verificação
+## 4. Plano de Execução Operacional em Produção
 
-Para garantir compatibilidade sem indisponibilidade de serviço, a publicação deve seguir estritamente o pipeline:
+### 4.1 Pré-Condições Obrigatórias e Critérios de GO / NO-GO
+
+Antes de executar qualquer instrução em ambiente produtivo, o checklist abaixo deve obter status **GO** unânime:
+
+| Item | Condição Obrigatória | Verificação | Decisão |
+|---|---|---|---|
+| **Identificação do Projeto** | Supabase ID `tzhtvtgzxlfdmeupcgpg` (`sa-east-1`) | URL canônica e console Supabase | Se divergente: **NO-GO** |
+| **Identificação do Domínio** | `https://www.meuchamado.org` | DNS e projeto Vercel vinculados | Se divergente: **NO-GO** |
+| **Integridade Git** | Branch `fase2j-validada`, commit aprovado sem arquivos espúrios | `git rev-parse HEAD` | Se diferente: **NO-GO** |
+| **Backup Confirmado** | Snapshot manual recente no Supabase Dashboard com timestamp registrado | Painel Database > Backups | Se ausente: **NO-GO** |
+| **Janela Operacional** | Período de baixo tráfego com equipe e operador disponíveis | Alinhamento prévio | Se indisponível: **NO-GO** |
+| **Segredos de Produção** | `SUPABASE_SECRET_KEY`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL` na Vercel | Painel Vercel Settings > Environment Variables | Se faltar variável: **NO-GO** |
+| **Autorização Formal** | Aprovação explícita do operador para início das ações remotas | Comunicação formal | Sem aprovação: **NO-GO** |
+
+---
+
+### 4.2 Classificação de Responsabilidade dos Passos
+
+- **[MANUAL]**: Operação realizada por intervenção direta no console (Supabase Dashboard, Vercel ou SQL Editor).
+- **[AUTOMÁTICO]**: Execução disparada por script ou esteira de CI/CD.
+- **[AUTORIZAÇÃO]**: Ponto de parada estrito que exige confirmação formal antes do próximo passo.
+
+---
+
+### 4.3 Pipeline Sequencial de Publicação
 
 ```mermaid
 flowchart TD
-    A["1. Snapshot / Backup do Banco"] --> B["2. Execução das 6 Migrations no Banco"]
-    B --> C["3. Validação de Schemas e Permissões RPC"]
-    C --> D["4. Bootstrap do Operador Inicial"]
-    D --> E["5. Deploy Web (Next.js na Vercel)"]
-    E --> F["6. Execução de Smoke Tests no Navegador"]
+    A["1. [AUTORIZAÇÃO] Verificação de GO/NO-GO"] --> B["2. [MANUAL] Snapshot Manual no Supabase Dashboard"]
+    B --> C["3. [MANUAL] Congelamento Operacional Temporário"]
+    C --> D["4. [MANUAL/AUTO] Execução das 6 Migrations no Banco"]
+    D --> E["5. [MANUAL/AUTO] Registro no Histórico de Migrations"]
+    E --> F["6. [MANUAL] Validação de Metadados e Objetos Criados"]
+    F --> G["7. [MANUAL] Bootstrap do Primeiro Operador"]
+    G --> H["8. [AUTORIZAÇÃO] Deploy Web na Vercel"]
+    H --> I["9. [MANUAL] Execução dos Smoke Tests no Navegador"]
+    I --> J["10. [AUTORIZAÇÃO] Liberação do Tráfego / Encerramento"]
 ```
 
-1. **Backup Pré-Deploy**: Gerar snapshot completo da base de dados remota via console Supabase.
-2. **Execução das Migrations**: Executar as migrations 1 a 6 em bloco transacional controlado (`supabase db push` ou runner com validação de exit code).
-3. **Validação de Permissões RPC**: Assegurar que as novas funções administrativas estejam com execução restrita a `service_role` (`GRANT EXECUTE TO service_role`), com privilégios revogados de `public`, `anon` e `authenticated`, conforme especificado nas migrations.
-4. **Bootstrap do Operador**: Executar o SQL de bootstrap para a conta administrativa.
-5. **Deploy da Aplicação**: Publicar o código da branch na Vercel/Ambiente de Staging.
-6. **Smoke Tests no Navegador**: Executar o checklist de validação em produção.
+#### Passo 1 — [AUTORIZAÇÃO] Verificação Formal de GO / NO-GO
+- Confirmar todos os itens da matriz de pré-condições.
+
+#### Passo 2 — [MANUAL] Snapshot e Salvaguarda no Supabase Dashboard
+- Acessar `https://supabase.com/dashboard/project/tzhtvtgzxlfdmeupcgpg/settings/database`.
+- Na aba **Database > Backups**, clicar em **Take backup** para gerar snapshot manual imediato.
+- Anotar no log da operação o timestamp exato de conclusão do backup.
+
+#### Passo 3 — [MANUAL] Congelamento Operacional Temporário
+- Durante a janela de migração, evitar envios ou aceites de convites em andamento para assegurar consistência relacional.
+
+#### Passo 4 — [MANUAL / AUTOMÁTICO] Execução Sequencial das 6 Migrations
+- Executar em ordem estrita, interrompendo imediatamente em caso de erro DDL (`ON_ERROR_STOP=1`):
+  1. `supabase/migrations/20261012180000_platform_operators.sql`
+  2. `supabase/migrations/20261012193000_platform_create_church_with_owner_invitation.sql`
+  3. `supabase/migrations/20261012213000_platform_onboarding_auth_intents.sql`
+  4. `supabase/migrations/20261012220000_platform_create_church_with_auth_intents.sql`
+  5. `supabase/migrations/20261013200000_platform_owner_invitation_dispatch_coordination.sql`
+  6. `supabase/migrations/20261015110000_platform_initial_password_and_acceptance_resumption.sql`
+
+#### Passo 5 — [MANUAL / AUTOMÁTICO] Registro no Histórico `schema_migrations`
+> [!IMPORTANT]
+> A execução manual de scripts no SQL Editor do Supabase **não insere automaticamente** registros em `supabase_migrations.schema_migrations`. Caso as migrations sejam aplicadas via SQL Editor e não via `supabase db push`, é obrigatório executar imediatamente o bloco de conciliação:
+
+```sql
+-- Conciliação de histórico das migrations aplicadas manualmente no SQL Editor:
+INSERT INTO supabase_migrations.schema_migrations (version, name) VALUES
+  ('20261012180000', 'platform_operators'),
+  ('20261012193000', 'platform_create_church_with_owner_invitation'),
+  ('20261012213000', 'platform_onboarding_auth_intents'),
+  ('20261012220000', 'platform_create_church_with_auth_intents'),
+  ('20261013200000', 'platform_owner_invitation_dispatch_coordination'),
+  ('20261015110000', 'platform_initial_password_and_acceptance_resumption')
+ON CONFLICT (version) DO NOTHING;
+```
+
+#### Passo 6 — [MANUAL] Validação dos Objetos e ACLs Criados
+- Executar novamente o script de diagnóstico [`scripts/preflight-remoto-fase2j.sql`](file:///C:/Projetos/Meu-Chamado-Codex/scripts/preflight-remoto-fase2j.sql) e comprovar:
+  - Presença das 5 tabelas no schema `public`.
+  - Presença das 14 novas funções `platform_*`.
+  - Grants de execução restritos a `service_role` (revogados de `public`, `anon`, `authenticated`).
+  - Grant `SELECT` em `platform_operators` para `service_role`.
+
+#### Passo 7 — [MANUAL] Bootstrap do Operador Inicial
+- Executar no SQL Editor a inserção controlada do primeiro operador (obter o UUID em `auth.users`):
+```sql
+INSERT INTO public.platform_operators (auth_user_id, status)
+VALUES ('<UUID_DO_OPERADOR_EM_AUTH_USERS>', 'active')
+ON CONFLICT (auth_user_id) DO UPDATE SET status = 'active', updated_at = now();
+```
+
+#### Passo 8 — [AUTORIZAÇÃO] Deploy da Aplicação na Vercel
+- Com o banco migrado e o operador ativo, autorizar o deploy na Vercel da versão correspondente à branch `fase2j-validada`.
+- Monitorar build na Vercel garantindo exit code 0 e atribuição do domínio canônico `www.meuchamado.org`.
+
+#### Passo 9 — [MANUAL] Smoke Tests em Produção
+- Executar imediatamente a suíte manual de validação em produção (Seção 5).
+
+#### Passo 10 — [AUTORIZAÇÃO] Encerramento da Janela
+- Após aprovação de todos os smoke tests, formalizar encerramento da janela e liberar tráfego regular.
 
 ---
 
