@@ -1,7 +1,7 @@
 # Roteiro de Homologação Remota e Preparação da Publicação
 
-> **Status Remoto**: **NÃO VERIFICADO NESTA RODADA**
-> **Escopo da Rodada**: Homologação visual e comportamental local concluída com sucesso (Google Chrome CDP + testes automatizados Next.js). Nenhuma conexão de rede remota, query SQL em produção/staging, geração de credencial de produção ou disparo real de e-mails foi executada.
+> **Status Remoto**: **PREFLIGHT EXECUTADO E APROVADO**
+> **Escopo da Rodada**: Preflight de diagnóstico executado com sucesso no SQL Editor do projeto remoto `tzhtvtgzxlfdmeupcgpg` (PostgreSQL 17.6). Confirmada ausência de colisões de tabelas/RPCs, integridade de `church_memberships(id, church_id)`, conformidade de permissões para `service_role` e sessão de `postgres` com `CREATE/USAGE`. Nenhuma migration foi aplicada e nenhuma escrita foi realizada nesta rodada.
 
 ---
 
@@ -11,12 +11,12 @@ A entrega do módulo administrativo da plataforma (`/platform/churches`), criaç
 
 | # | Arquivo de Migração | Descrição Resumida | Estado Remoto |
 |---|---|---|---|
-| 1 | `supabase/migrations/20261012180000_platform_operators.sql` | Cria tabela `platform_operators`, RLS, status (`active`, `suspended`), índice único em `auth_user_id`. Base para autorização de operadores. | **Não verificado** |
-| 2 | `supabase/migrations/20261012193000_platform_create_church_with_owner_invitation.sql` | Cria tabela `platform_church_onboardings` e primeira versão da RPC `platform_create_church_with_owner_invitation`. | **Não verificado** |
-| 3 | `supabase/migrations/20261012213000_platform_onboarding_auth_intents.sql` | Cria tabela `platform_onboarding_auth_intents`, adiciona colunas `invited_auth_user_id` e `requires_password` em `platform_church_onboardings`. | **Não verificado** |
-| 4 | `supabase/migrations/20261012220000_platform_create_church_with_auth_intents.sql` | Implementa RPCs de intents e versão reconciliada de criação de igreja com chave de idempotência do operador. | **Não verificado** |
-| 5 | `supabase/migrations/20261013200000_platform_owner_invitation_dispatch_coordination.sql` | Cria `platform_church_owner_invitation_dispatches`; implementa RPCs de lease, mark in-flight, finalização e substituição de convite (`replace_with_dispatch`). | **Não verificado** |
-| 6 | `supabase/migrations/20261015110000_platform_initial_password_and_acceptance_resumption.sql` | Cria tabela `church_team_initial_password_intents`, RPCs de tentativa de senha (`acquire`, `finalize`), validação de identidade pré-senha e preservação de senha no reenvio. | **Não verificado** |
+| 1 | `supabase/migrations/20261012180000_platform_operators.sql` | Cria tabela `platform_operators`, RLS, status (`active`, `suspended`), índice único em `auth_user_id`. Base para autorização de operadores. | **Preflight Aprovado (Pendente de Aplicação)** |
+| 2 | `supabase/migrations/20261012193000_platform_create_church_with_owner_invitation.sql` | Cria tabela `platform_church_onboardings` e primeira versão da RPC `platform_create_church_with_owner_invitation`. | **Preflight Aprovado (Pendente de Aplicação)** |
+| 3 | `supabase/migrations/20261012213000_platform_onboarding_auth_intents.sql` | Cria tabela `platform_onboarding_auth_intents`, adiciona colunas `invited_auth_user_id` e `requires_password` em `platform_church_onboardings`. | **Preflight Aprovado (Pendente de Aplicação)** |
+| 4 | `supabase/migrations/20261012220000_platform_create_church_with_auth_intents.sql` | Implementa RPCs de intents e versão reconciliada de criação de igreja com chave de idempotência do operador. | **Preflight Aprovado (Pendente de Aplicação)** |
+| 5 | `supabase/migrations/20261013200000_platform_owner_invitation_dispatch_coordination.sql` | Cria `platform_church_owner_invitation_dispatches`; implementa RPCs de lease, mark in-flight, finalização e substituição de convite (`replace_with_dispatch`). | **Preflight Aprovado (Pendente de Aplicação)** |
+| 6 | `supabase/migrations/20261015110000_platform_initial_password_and_acceptance_resumption.sql` | Cria tabela `church_team_initial_password_intents`, RPCs de tentativa de senha (`acquire`, `finalize`), validação de identidade pré-senha e preservação de senha no reenvio. | **Preflight Aprovado (Pendente de Aplicação)** |
 
 ---
 

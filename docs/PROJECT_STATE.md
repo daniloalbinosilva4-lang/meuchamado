@@ -2,8 +2,8 @@
 
 - **Data de Atualização:** 16 de outubro de 2026
 - **Branch de Trabalho:** `fase2j-validada`
-- **HEAD Base:** `7c301426d38d362068f8dae3f53ab4730ce7f41c`
-- **Escopo Desta Etapa:** Pacote — Saneamento documental e preflight remoto (Fase 2J) (`docs/ROTEIRO_HOMOLOGACAO_REMOTA.md`, `docs/PROJECT_STATE.md`)
+- **HEAD Base:** `71a12079c6563c631e8395a126d40fb1758c9735`
+- **Escopo Desta Etapa:** Pacote — Consolidação final do preflight remoto, saneamento e checklist de implantação (Fase 2J) (`docs/ROTEIRO_HOMOLOGACAO_REMOTA.md`, `docs/PROJECT_STATE.md`, `scripts/preflight-remoto-fase2j.sql`)
 
 ---
 
@@ -98,31 +98,44 @@ Esta etapa concluiu a homologação ponta a ponta em navegador real (Google Chro
 
 ---
 
-## 7. Saneamento Documental e Preflight Remoto — 16 de outubro de 2026
+## 7. Consolidação Final do Preflight Remoto e Saneamento Documental — 16 de outubro de 2026
 
-- **Saneamento Documental Concluído**:
-  - `docs/ROTEIRO_HOMOLOGACAO_REMOTA.md` foi corrigido para refletir com exatidão as 6 migrations oficiais:
+- **Saneamento Documental Concluído e Versionado**:
+  - `docs/ROTEIRO_HOMOLOGACAO_REMOTA.md` totalmente saneado e alinhado com as 6 migrations oficiais:
     1. Nome corrigido de `platform_church_onboarding_auth_intents` para `platform_onboarding_auth_intents` (Migration 3).
     2. Nome corrigido de `team_invitation_initial_passwords` para `church_team_initial_password_intents` (Migration 6).
     3. Removida menção à tabela inexistente de tentativas de despacho (`attempts` / `platform_church_owner_invitation_attempts`); o controle reside unicamente em `platform_church_owner_invitation_dispatches` (`current_attempt_id`) (Migration 5).
     4. Corrigida a exigência de permissões RPC: funções administrativas têm execução restrita a `service_role` (`GRANT EXECUTE TO service_role`), com privilégios revogados de `public`, `anon` e `authenticated`.
     5. Corrigida a declaração de ACLs de `platform_operators`: a migration 1 concede `SELECT` a `service_role`, enquanto as demais tabelas de controle têm acesso direto totalmente revogado para `service_role`.
-- **Preflight Remoto (Strictly Read-Only)**:
-  - **Identidade do Projeto**: Confirmada referência `tzhtvtgzxlfdmeupcgpg` (`Meu Chamado`, `https://tzhtvtgzxlfdmeupcgpg.supabase.co`).
-  - **Status de Conexão Direta ao Banco Remoto**: Bloqueada / Indisponível no ambiente de execução. Não há `DATABASE_URL`, `SUPABASE_DB_PASSWORD` ou token administrativo CLI (`SUPABASE_ACCESS_TOKEN`) configurados no ambiente local. Conforme protocolo fail-closed, nenhuma credencial sensível foi solicitada em texto e nenhum contorno de segurança foi tentado.
-  - **Evidências Comprovadas do Baseline de Referência (`schema_remoto.sql`)**:
-    - **Tabelas Dependentes**: Comprovada a presença e conformidade estrutural de `public.churches`, `public.church_memberships`, `public.church_team_invitations`, `public.church_team_audit_logs` e `auth.users`.
-    - **Unicidade de `church_memberships(id, church_id)`**: Comprovada a existência da constraint `church_memberships_id_church_unique` (`UNIQUE (id, church_id)`), necessária para as chaves estrangeiras compostas das migrations 2, 5 e 6.
-    - **Extensões e UUID**: `gen_random_uuid()` disponível e utilizado no PostgreSQL 17.
-    - **Owners e RLS**: Tabelas de domínio pertencem a `postgres` e possuem RLS ativada.
-  - **Validação do Estado Remoto ao Vivo (Script de Preflight)**:
-    - Conforme diretriz de rigor técnico, não se afirma a ausência ou presença de objetos na base remota atual exclusivamente com base em arquivos locais.
-    - Foi elaborado o script SQL de diagnóstico estritamente read-only [`scripts/preflight-remoto-fase2j.sql`](file:///C:/Projetos/Meu-Chamado-Codex/scripts/preflight-remoto-fase2j.sql), pronto para execução no SQL Editor do Supabase Dashboard.
-    - O script audita em tempo real: histórico em `supabase_migrations.schema_migrations`, detecção de colisões para as 5 tabelas e 14 RPCs da plataforma, validação de constraints, integridade de `auth.users` e verificação de privilégios da sessão.
-  - **Privilégios Necessários para Execução Futura**:
-    - **Privilégios Efetivos Necessários**: O executor das migrations deve atuar como owner do schema `public` / role `postgres` (ou `supabase_admin`), possuindo privilégios para executar DDL (`CREATE TABLE`, `CREATE FUNCTION`), alterar ownership (`ALTER ... OWNER TO postgres`), gerenciar RLS (`ENABLE/FORCE ROW LEVEL SECURITY`) e conceder/revogar privilégios (`GRANT/REVOKE ... TO service_role`).
-    - **Privilégios Pendentes de Comprovação**: O papel efetivo da sessão remota e a confirmação de superuser/ownership dependem da execução da Seção 1 do script de diagnóstico no SQL Editor do Supabase.
-- **Validação da Estratégia de Implantação e Rollback**:
-  - Sequência estrita validada: `20261012180000` -> `20261012193000` -> `20261012213000` -> `20261012220000` -> `20261013200000` -> `20261015110000`.
-  - Plano de recuperação conservador pós-migration 6 (fail-closed, sem downgrade de RPC que retire validações de identidade pré-senha, sem updates massivos de status incerto e preferência por forward-fix) ratificado.
-  - Nenhuma migration foi aplicada e nenhum dado remoto foi alterado.
+  - Script de diagnóstico [`scripts/preflight-remoto-fase2j.sql`](file:///C:/Projetos/Meu-Chamado-Codex/scripts/preflight-remoto-fase2j.sql) corrigido para utilizar as colunas canônicas `version` e `name` em `supabase_migrations.schema_migrations` (eliminando o uso inválido de `inserted_at`).
+
+- **Diferenciação Estrita: Validação Local vs. Evidência Remota Real**:
+  1. **Evidências Locais Homologadas (Docker Descartável & Chrome CDP)**:
+     - 12/12 cenários autenticados no navegador real (Chrome via CDP) aprovados (`tests/platform-authenticated-browser.test.ts`).
+     - Isolamento multi-tenant A/B estrito e 16 verificações de ACLs aprovadas em contêineres locais isolados (`tests/platform-multitenant-isolation.test.ts`).
+  2. **Evidências Remotas Comprovadas em Tempo Real (SQL Editor no Supabase `tzhtvtgzxlfdmeupcgpg`)**:
+     - **Histórico de Migrations**: Nenhuma das seis migrations da Fase 2J (`20261012180000` a `20261015110000`) consta no histórico remoto (`supabase_migrations.schema_migrations`).
+     - **Ausência de Conflitos de Tabelas**: Nenhuma das 5 tabelas internas (`platform_operators`, `platform_church_onboardings`, `platform_onboarding_auth_intents`, `platform_church_owner_invitation_dispatches`, `church_team_initial_password_intents`) existe no schema `public`.
+     - **Ausência de Conflitos de RPCs**: Nenhuma função ou procedure com prefixo `platform_%` foi encontrada no schema `public`.
+     - **Segurança de RPCs Existentes**: As 3 RPCs de convites (`accept_team_invitation`, `create_or_replace_team_invitation`, `prepare_team_invitation`) pertencem a `postgres`, utilizam `SECURITY DEFINER` e possuem `search_path = ''`.
+     - **Grants em RPCs Existentes**: `anon` e `authenticated` não possuem permissão de execução (`EXECUTE`) nessas RPCs; `service_role` possui execução autorizada.
+     - **Tabelas de Domínio**: As 6 tabelas principais (`churches`, `church_memberships`, `church_team_invitations`, `church_team_audit_logs`, `user_profiles`, `people`) existem no schema `public`, com owner `postgres` e RLS ativada (`ENABLE ROW LEVEL SECURITY`).
+     - **Unicidade de Vínculos**: A restrição única composta `church_memberships(id, church_id)` está comprovadamente presente e ativa, atendendo às FKs das migrations 2, 5 e 6.
+     - **Compatibilidade de Colunas e Tipos**: As colunas e tipos de dados das tabelas consultadas (incluindo `auth.users.id`, `auth.users.email`, `auth.users.raw_app_meta_data`) foram plenamente identificados e atendem aos tipos esperados.
+     - **Ambiente e Privilégios da Sessão**: Sessão executada com usuário `postgres` no PostgreSQL 17.6, com privilégios de `CREATE` e `USAGE` no schema `public` e `USAGE` no schema `auth`.
+
+- **Requisitos Técnicos e Operacionais Ainda Não Comprovados**:
+  1. **Canal de Conexão CLI / Automação**: Conexão autenticada automatizada via CLI (`supabase db push`) ou credencial de pooler (`DATABASE_URL`) não está configurada no ambiente local (a auditoria foi conduzida via SQL Editor manual no painel).
+  2. **Validação de Auth GoTrue em Runtime Remoto**: Criação e verificação de tokens reais no Auth remoto (`verifyOtp`, geração de links de convite em produção).
+  3. **Provedor Transacional de E-mails**: Configuração das variáveis `RESEND_API_KEY` e `RESEND_FROM_EMAIL` na Vercel e validação de entregabilidade do domínio remetente.
+  4. **Bootstrap do Operador Inicial**: Cadastro do primeiro operador na tabela `platform_operators` deve ser realizado manualmente via SQL logo após a aplicação da migration 1.
+
+- **Checklist Objetivo de Backup e Recuperação para a Implantação Futura**:
+  1. **Snapshot Pré-Deploy**: Gerar backup/snapshot lógico da base remota no console Supabase antes de rodar qualquer instrução DDL.
+  2. **Execução Sequencial Transacionada**: Aplicar as 6 migrations em ordem estrita (`20261012180000` -> `20261012193000` -> `20261012213000` -> `20261012220000` -> `20261013200000` -> `20261015110000`) interrompendo imediatamente em caso de erro DDL.
+  3. **Conferência Pós-DDL**: Confirmar registro das 6 versões em `supabase_migrations.schema_migrations` e criação das 5 tabelas com RLS e FORCE RLS.
+  4. **Bootstrap de Operador**: Executar o script de inserção do primeiro operador em `platform_operators` com o UUID real de `auth.users`.
+  5. **Deploy e Smoke Tests**: Publicar frontend na Vercel e validar os 7 cenários do roteiro no navegador.
+  6. **Contingência Conservadora (Fail-Closed)**:
+     - Nunca descartar tabelas de auditoria e intents (`platform_church_onboardings`, `platform_church_owner_invitation_dispatches`, `church_team_initial_password_intents`).
+     - Em caso de instabilidade na aplicação após a migration 6, não executar rollback para versões legadas do código que desconsiderem os intents de senha (o que bloquearia convites pendentes com `invalid invitation`); priorizar *forward-fix* ou interrupção momentânea da rota na aplicação preservando as travas no banco.

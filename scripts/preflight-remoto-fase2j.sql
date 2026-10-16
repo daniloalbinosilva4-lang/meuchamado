@@ -31,7 +31,7 @@ SELECT
 -- 2A. Verificar se alguma das 6 migrations da Fase 2J já consta como aplicada:
 SELECT
   version,
-  inserted_at
+  name
 FROM supabase_migrations.schema_migrations
 WHERE version IN (
   '20261012180000',
@@ -46,7 +46,7 @@ ORDER BY version;
 -- 2B. Últimas 10 migrations registradas no banco remoto (para contexto de baseline):
 SELECT
   version,
-  inserted_at
+  name
 FROM supabase_migrations.schema_migrations
 ORDER BY version DESC
 LIMIT 10;
@@ -304,7 +304,7 @@ SELECT jsonb_pretty(
         AND p.proname IN ('accept_team_invitation', 'create_or_replace_team_invitation', 'prepare_team_invitation')
     ),
     'phase2j_migrations_in_history', (
-      SELECT coalesce(jsonb_agg(jsonb_build_object('version', version, 'inserted_at', inserted_at)), '[]'::jsonb)
+      SELECT coalesce(jsonb_agg(jsonb_build_object('version', version, 'name', name)), '[]'::jsonb)
       FROM supabase_migrations.schema_migrations
       WHERE version IN (
         '20261012180000', '20261012193000', '20261012213000',
