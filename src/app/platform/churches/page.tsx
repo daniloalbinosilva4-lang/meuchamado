@@ -57,75 +57,68 @@ export default async function PlatformChurchesPage() {
   // Consulta das igrejas criadas recentemente pelo onboarding da plataforma
   let initialChurches: PlatformChurchItem[] = [];
   try {
-    const { data: onboardings } = await admin
-      .from("platform_church_onboardings")
-      .select(`
-        id,
-        church_id,
-        membership_id,
-        church_name_normalized,
-        invited_email_normalized,
-        display_name_normalized,
-        requires_password,
-        created_at
-      `)
+    const { data: churchesData } = await admin
+      .from("churches")
+      .select("id, name, status, created_at")
       .order("created_at", { ascending: false })
       .limit(50);
 
-    const items = (onboardings as Array<Record<string, unknown>>) || [];
-    const churchIds = items.map((i) => i.church_id);
-    const membershipIds = items.map((i) => i.membership_id);
+    const churches = (churchesData as Array<Record<string, unknown>>) || [];
+    const churchIds = churches.map((c) => c.id);
 
-    if (items.length > 0) {
-      const [membershipsRes, dispatchesRes, churchesRes] = await Promise.all([
+    if (churchIds.length > 0) {
+      const [membershipsRes, invitationsRes] = await Promise.all([
         admin
           .from("church_memberships")
-          .select("id, status, accepted_at")
-          .in("id", membershipIds),
+          .select("id, church_id, status, accepted_at, person_id, auth_user_id")
+          .eq("role", "owner")
+          .in("church_id", churchIds),
         admin
-          .from("platform_church_owner_invitation_dispatches")
-          .select(
-            "membership_id, dispatch_status, last_attempt_at, cooldown_until, lease_expires_at"
-          )
-          .in("membership_id", membershipIds),
-        admin.from("churches").select("id, name, status").in("id", churchIds),
+          .from("church_team_invitations")
+          .select("church_id, membership_id, invited_email, invited_email_normalized, requires_password, created_at")
+          .in("church_id", churchIds)
+          .order("created_at", { ascending: false }),
       ]);
 
-      const memMap = new Map(
-        ((membershipsRes?.data as Array<Record<string, unknown>>) || []).map((m) => [m.id, m])
-      );
-      const dispMap = new Map(
-        ((dispatchesRes?.data as Array<Record<string, unknown>>) || []).map((d) => [d.membership_id, d])
-      );
-      const churchMap = new Map(
-        ((churchesRes?.data as Array<Record<string, unknown>>) || []).map((c) => [c.id, c])
-      );
+      const memberships = (membershipsRes?.data as Array<Record<string, unknown>>) || [];
+      const invitations = (invitationsRes?.data as Array<Record<string, unknown>>) || [];
 
-      initialChurches = items.map((item) => {
-        const ch = churchMap.get(item.church_id);
-        const mem = memMap.get(item.membership_id);
-        const disp = dispMap.get(item.membership_id);
+      const personIds = memberships.map((m) => m.person_id).filter(Boolean);
+      let peopleList: Array<Record<string, unknown>> = [];
+      if (personIds.length > 0) {
+        const { data: peopleData } = await admin
+          .from("people")
+          .select("id, full_name")
+          .in("id", personIds);
+        peopleList = (peopleData as Array<Record<string, unknown>>) || [];
+      }
 
-        return {
-          churchId: String(item.church_id),
-          churchName: String(ch?.name || item.church_name_normalized),
-          membershipId: String(item.membership_id),
-          membershipStatus: String(mem?.status || "invited"),
-          acceptedAt: mem?.accepted_at ? String(mem.accepted_at) : null,
-          invitedEmail: String(item.invited_email_normalized),
-          displayName: String(item.display_name_normalized),
-          requiresPassword: Boolean(item.requires_password),
-          createdAt: String(item.created_at),
-          dispatch: disp
-            ? {
-                status: String(disp.dispatch_status),
-                lastAttemptAt: disp.last_attempt_at ? String(disp.last_attempt_at) : null,
-                cooldownUntil: disp.cooldown_until ? String(disp.cooldown_until) : null,
-                leaseExpiresAt: disp.lease_expires_at ? String(disp.lease_expires_at) : null,
-              }
-            : null,
-        };
-      });
+      const memByChurch = new Map(memberships.map((m) => [m.church_id, m]));
+      const invByChurch = new Map(invitations.map((inv) => [inv.church_id, inv]));
+      const personMap = new Map(peopleList.map((p) => [p.id, p]));
+
+      initialChurches = churches
+        .filter((ch) => memByChurch.has(ch.id))
+        .map((ch) => {
+          const mem = memByChurch.get(ch.id)!;
+          const inv = invByChurch.get(ch.id);
+          const person = mem.person_id ? personMap.get(mem.person_id) : null;
+          const invitedEmail = String(inv?.invited_email_normalized || inv?.invited_email || "");
+          const displayName = String(person?.full_name || (invitedEmail ? invitedEmail.split("@")[0] : ""));
+
+          return {
+            churchId: String(ch.id),
+            churchName: String(ch.name),
+            membershipId: String(mem.id),
+            membershipStatus: String(mem.status || "invited"),
+            acceptedAt: mem.accepted_at ? String(mem.accepted_at) : null,
+            invitedEmail,
+            displayName,
+            requiresPassword: inv ? Boolean(inv.requires_password) : true,
+            createdAt: String(ch.created_at),
+            dispatch: null,
+          };
+        });
     }
   } catch {
     // Em caso de falha de leitura inicial, inicia com lista vazia

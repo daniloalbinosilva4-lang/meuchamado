@@ -156,52 +156,41 @@ export async function handleResendOwnerInvitation(
     );
   }
 
-  // 6. Consulta do onboarding original da igreja
-  let onboarding: {
-    membership_id: string;
-    church_name_normalized: string;
-    invited_email_normalized: string;
-    display_name_normalized: string;
-    requires_password: boolean;
-    invited_auth_user_id: string;
-  } | null = null;
+  // 6. Consulta do vínculo do primeiro owner da igreja
+  type ChurchOwnerMembership = {
+    id: string;
+    role: string;
+    status: string;
+    accepted_at: string | null;
+    auth_user_id: string;
+    person_id: string | null;
+  };
+
+  let membership: ChurchOwnerMembership | null = null;
 
   try {
-    const { data, error } = await adminClient
-      .from("platform_church_onboardings")
-      .select(`
-        membership_id,
-        church_name_normalized,
-        invited_email_normalized,
-        display_name_normalized,
-        requires_password,
-        invited_auth_user_id
-      `)
+    const { data: memData, error: memError } = await adminClient
+      .from("church_memberships")
+      .select("id, role, status, accepted_at, auth_user_id, person_id")
       .eq("church_id", churchId)
+      .eq("role", "owner")
       .maybeSingle();
 
-    if (error) {
+    if (memError) {
       return NextResponse.json(
-        { error: "database_error", message: "Falha ao consultar onboarding da igreja." },
+        { error: "database_error", message: "Falha ao consultar estado do vínculo." },
         { status: 500 }
       );
     }
-    onboarding = data as {
-      membership_id: string;
-      church_name_normalized: string;
-      invited_email_normalized: string;
-      display_name_normalized: string;
-      requires_password: boolean;
-      invited_auth_user_id: string;
-    } | null;
+    membership = (memData as ChurchOwnerMembership) || null;
   } catch {
     return NextResponse.json(
-      { error: "database_error", message: "Exceção ao consultar onboarding da igreja." },
+      { error: "database_error", message: "Exceção ao consultar estado do vínculo." },
       { status: 500 }
     );
   }
 
-  if (!onboarding) {
+  if (!membership) {
     return NextResponse.json(
       {
         error: "onboarding_not_found",
@@ -212,43 +201,62 @@ export async function handleResendOwnerInvitation(
   }
 
   // 7. Verificar se o vínculo já foi aceito
+  if (membership.status === "active" && membership.accepted_at !== null) {
+    return NextResponse.json(
+      {
+        error: "already_accepted",
+        message: "O convite já foi aceito e o primeiro gestor está ativo nesta igreja.",
+      },
+      { status: 409 }
+    );
+  }
+
+  // 8. Consulta dos dados do convite inicial
+  let invitedEmail = "";
+  let requiresPassword = true;
+  let displayName = "";
+
   try {
-    const { data: memData, error: memError } = await adminClient
-      .from("church_memberships")
-      .select("id, status, accepted_at")
-      .eq("id", onboarding.membership_id)
+    const { data: invData, error: invError } = await adminClient
+      .from("church_team_invitations")
+      .select("invited_email_normalized, requires_password")
+      .eq("church_id", churchId)
+      .eq("membership_id", membership.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
       .maybeSingle();
 
-    if (memError) {
+    if (invError || !invData) {
       return NextResponse.json(
-        { error: "database_error", message: "Falha ao consultar estado do vínculo." },
+        { error: "database_error", message: "Falha ao consultar convite da igreja." },
         { status: 500 }
       );
     }
+    const inv = invData as { invited_email_normalized: string; requires_password: boolean };
+    invitedEmail = inv.invited_email_normalized;
+    requiresPassword = inv.requires_password;
 
-    const membership = memData as {
-      id: string;
-      status: string;
-      accepted_at: string | null;
-    } | null;
-
-    if (membership && membership.status === "active") {
-      return NextResponse.json(
-        {
-          error: "already_accepted",
-          message: "O convite já foi aceito e o primeiro gestor está ativo nesta igreja.",
-        },
-        { status: 409 }
-      );
+    if (membership.person_id) {
+      const { data: personData } = await adminClient
+        .from("people")
+        .select("full_name")
+        .eq("id", membership.person_id)
+        .maybeSingle();
+      if (personData && (personData as { full_name?: string }).full_name) {
+        displayName = (personData as { full_name: string }).full_name;
+      }
+    }
+    if (!displayName) {
+      displayName = invitedEmail.split("@")[0];
     }
   } catch {
     return NextResponse.json(
-      { error: "database_error", message: "Exceção ao consultar estado do vínculo." },
+      { error: "database_error", message: "Exceção ao consultar dados do convite." },
       { status: 500 }
     );
   }
 
-  // 8. Configurar provedor de e-mail e gerador de link se não fornecidos
+  // 9. Configurar provedor de e-mail e gerador de link se não fornecidos
   let emailProvider = deps.emailProvider;
   if (!emailProvider && process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL) {
     try {
@@ -264,17 +272,17 @@ export async function handleResendOwnerInvitation(
       adminClient: adminClient as unknown as OwnerAuthAdminClientLike,
     });
 
-  // 9. Executar reenvio com coordenação persistente
+  // 10. Executar reenvio com coordenação persistente
   const resendResult = await resendOwnerInvitation(
     {
       operator,
       churchId,
-      membershipId: onboarding.membership_id,
-      invitedEmail: onboarding.invited_email_normalized,
-      churchName: church.name || onboarding.church_name_normalized,
-      displayName: onboarding.display_name_normalized,
-      requiresPassword: onboarding.requires_password,
-      invitedAuthUserId: onboarding.invited_auth_user_id,
+      membershipId: membership.id,
+      invitedEmail,
+      churchName: church.name,
+      displayName,
+      requiresPassword,
+      invitedAuthUserId: membership.auth_user_id,
     },
     {
       adminClient: adminClient as unknown as PlatformDispatchAdminClientLike,

@@ -35,59 +35,12 @@ function getRoleLabel(role: string): string {
 export default async function AcceptInvitePage() {
   const cookieStore = await cookies();
   const invitationToken = cookieStore.get(TEAM_INVITATION_COOKIE)?.value ?? "";
-  let invitationState: {
-    church_name: string;
-    invited_role: string;
-    requires_password: boolean;
-  } | null = null;
-
-  let invitationStateUnavailable = false;
-  let tokenDigest: string | null = null;
-
   if (!isValidTeamInvitationToken(invitationToken)) {
     redirect("/auth/invite");
-  } else {
-    const admin = createAdminSupabaseClient();
-    tokenDigest = digestTeamInvitationToken(invitationToken);
-
-    const { data, error } = await admin
-      .rpc("get_team_invitation_state", {
-        input_token_digest: tokenDigest,
-      });
-
-    if (error) {
-      invitationStateUnavailable = true;
-    } else if (data && data.length > 0) {
-      const state = data[0];
-      invitationState = {
-        church_name: state.church_name,
-        invited_role: state.invited_role,
-        requires_password: state.requires_password,
-      };
-    } else {
-      redirect("/auth/invite");
-    }
   }
 
-  if (invitationStateUnavailable) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5 py-10 text-[#122B4A]">
-        <Card className="w-full max-w-xl text-center">
-          <CircleAlert className="mx-auto h-12 w-12 text-amber-700" />
-          <h1 className="mt-5 text-3xl font-black text-[#0B1D36]">
-            Não foi possível validar agora
-          </h1>
-          <p className="mt-4 leading-7 text-[#122B4A]/65">
-            Tente novamente em alguns instantes. Seu convite foi preservado.
-          </p>
-        </Card>
-      </main>
-    );
-  }
-
-  if (!invitationState || !tokenDigest) {
-    redirect("/auth/invite");
-  }
+  const tokenDigest = digestTeamInvitationToken(invitationToken);
+  const admin = createAdminSupabaseClient();
 
   // Verificar se há sessão de usuário autenticado
   const supabase = await createServerSupabaseClient();
@@ -95,11 +48,10 @@ export default async function AcceptInvitePage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  let effectiveRequiresPassword = invitationState.requires_password;
   let passwordBlockedState: "in_progress" | "unknown_outcome" | null = null;
+  let resumptionRequiresPassword: boolean | null = null;
 
   if (user) {
-    const admin = createAdminSupabaseClient();
     const { data: resRows } = await admin.rpc(
       "platform_get_team_invitation_resumption_state",
       {
@@ -118,16 +70,13 @@ export default async function AcceptInvitePage() {
 
       // Se a senha já foi confirmada anteriormente, não exige redefinição de senha
       if (resumption.password_state === "confirmed") {
-        effectiveRequiresPassword = false;
+        resumptionRequiresPassword = false;
       } else if (resumption.password_state === "in_progress") {
         passwordBlockedState = "in_progress";
       } else if (resumption.password_state === "unknown_outcome") {
         passwordBlockedState = "unknown_outcome";
       }
     }
-  } else if (!invitationState.requires_password) {
-    // Conta preexistente sem sessão ativa requer login prévio
-    redirect("/entrar?redirectTo=/aceitar-convite");
   }
 
   // Estado bloqueado por tentativa em andamento
@@ -167,6 +116,61 @@ export default async function AcceptInvitePage() {
         </Card>
       </main>
     );
+  }
+
+  let invitationState: {
+    church_name: string;
+    invited_role: string;
+    requires_password: boolean;
+  } | null = null;
+  let invitationStateUnavailable = false;
+
+  const { data, error } = await admin
+    .rpc("get_team_invitation_state", {
+      input_token_digest: tokenDigest,
+    });
+
+  if (error) {
+    invitationStateUnavailable = true;
+  } else if (data && data.length > 0) {
+    const state = data[0];
+    invitationState = {
+      church_name: state.church_name,
+      invited_role: state.invited_role,
+      requires_password: state.requires_password,
+    };
+  } else {
+    redirect("/auth/invite");
+  }
+
+  if (invitationStateUnavailable) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5 py-10 text-[#122B4A]">
+        <Card className="w-full max-w-xl text-center">
+          <CircleAlert className="mx-auto h-12 w-12 text-amber-700" />
+          <h1 className="mt-5 text-3xl font-black text-[#0B1D36]">
+            Não foi possível validar agora
+          </h1>
+          <p className="mt-4 leading-7 text-[#122B4A]/65">
+            Tente novamente em alguns instantes. Seu convite foi preservado.
+          </p>
+        </Card>
+      </main>
+    );
+  }
+
+  if (!invitationState) {
+    redirect("/auth/invite");
+  }
+
+  const effectiveRequiresPassword =
+    resumptionRequiresPassword !== null
+      ? resumptionRequiresPassword
+      : invitationState.requires_password;
+
+  if (!user && !effectiveRequiresPassword) {
+    // Conta preexistente sem sessão ativa requer login prévio
+    redirect("/entrar?redirectTo=/aceitar-convite");
   }
 
   return (

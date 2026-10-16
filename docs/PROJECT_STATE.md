@@ -1,70 +1,58 @@
 # Estado do Projeto — Meu Chamado
 
-- **Data de Atualização:** 15 de outubro de 2026
+- **Data de Atualização:** 16 de outubro de 2026
 - **Branch de Trabalho:** `fase2j-validada`
 - **HEAD Base:** `a923ef54b78cb8a2c728643f3534329951234b1d`
-- **Escopo Desta Etapa:** Pacote — Homologação Visual Local e Preparação da Publicação (`src/proxy.ts`, `src/app/platform/churches/PlatformChurchesManager.tsx`, `tests/platform-visual-homologation.test.ts`, `docs/ROTEIRO_HOMOLOGACAO_REMOTA.md`, `docs/PROJECT_STATE.md`)
+- **Escopo Desta Etapa:** Pacote — Homologação Autenticada Real no Navegador Local e Validação de ACLs (`tests/platform-authenticated-browser.test.ts`, `src/app/api/auth/accept-invite/logic.ts`, `src/app/aceitar-convite/page.tsx`, `src/app/api/platform/churches/logic.ts`, `src/app/api/platform/churches/[churchId]/owner-invitation/resend/logic.ts`, `src/app/platform/churches/page.tsx`, `docs/PROJECT_STATE.md`)
 
 ---
 
 ## 1. Visão Geral da Entrega
 
-Esta etapa realizou a homologação visual e comportamental no navegador para o fluxo administrativo da plataforma (`/platform/churches`), executou correções pontuais de responsividade, acessibilidade e preservação de destino no proxy, e preparou o roteiro completo de homologação remota sem realizar qualquer operação em ambiente remoto nesta rodada.
+Esta etapa concluiu a homologação ponta a ponta em navegador real (Google Chrome via CDP nativo) com infraestrutura local descartável completa (PostgreSQL 17, GoTrue v2.197.0, PostgREST v16.4 e servidor Next.js em produção local), sem enfraquecimento de ACLs, sem bypass de autenticação e sem simulação de chamadas do navegador.
 
-### Componentes Entregues e Ajustados:
+### Principais Realizações e Ajustes:
 
-1. **Correção de Preservação de Destino no Proxy (`src/proxy.ts`):**
-   - Adicionada a função estrita `getSafeInternalPlatformRedirect`, assegurando que destinos internos `/platform` e `/platform/*` sejam preservados durante o fluxo de login em `/entrar?redirectTo=...`.
-   - Mantida estritamente a conformidade com as regras de sanitização existentes (rejeição de destinos externos, schema-relative `//` e caminhos inválidos).
-   - Suíte de regressão `tests/marco2-secure-invitations.test.mjs` validada com 26/26 testes aprovados.
+1. **Homologação Autenticada no Navegador Real (12/12 Cenários Aprovados):**
+   - **Cenário 1 — Login e Acesso:** Operador ativo sem vínculo de igreja faz login via formulário e acessa `/platform/churches` no Chrome real (4.45s).
+   - **Cenário 2 — Negação de Acesso:** Usuário comum e operador suspenso recebem tela de acesso restrito e negação HTTP 403 (13.64s).
+   - **Cenário 3 — Criação de Igreja na UI:** Operador preenche formulário real de criação de igreja, gerando exatamente 1 igreja, 1 membro e despachando convite capturado no gateway de e-mails local (4.26s).
+   - **Cenário 4 — Aceite de Convite e Definição de Senha:** Link de convite capturado é aberto em sessão limpa de navegador, nova senha definida e submetida com sucesso, transicionando o membro para `active` (4.26s).
+   - **Cenário 5 — Login do Novo Gestor:** Novo gestor faz login com a senha recém-definida e acessa o painel `/central-pastoral` sem impedimentos (3.85s).
+   - **Cenário 6 — Idempotência ao Reabrir Convite Consumido:** Reabertura do link já aceito é redirecionada com segurança via `platform_get_team_invitation_resumption_state` sem duplicar membresias (4.42s).
+   - **Cenário 7 — Reenvio com Cooldown e Invalidação:** Tentativa imediata de reenvio bloqueada com HTTP 429 (`coordination_cooldown`). Após expiração do cooldown, novo convite gerado com revogação do token anterior (4.91s).
+   - **Cenário 8 — Bloqueio de Reenvio Pós-Aceite:** Tentativa de reenvio para gestor com vínculo ativo rejeitada com HTTP 409 (`already_accepted`) (0.18s).
+   - **Cenário 9 — Proteção Contra Sequestro de Sessão / Conta Divergente:** Usuário comum autenticado tentando consumir convite destinado ao gestor de outra igreja é barrado com HTTP 403 (`identity_mismatch`), preservando o vínculo do gestor original intacto (7.78s).
+   - **Cenário 10 — Idempotência na Criação:** Replay seguro com mesma chave de idempotência retorna HTTP 200 Replay (`idempotentReplay: true`) e mesma igreja; envio com payload conflitante sob a mesma chave rejeitado com HTTP 409 (0.98s).
+   - **Cenário 11 — Isolamento entre Gestores e Plataforma:** Gestor de igreja autenticado recebe HTTP 403 ao tentar requisitar rotas da plataforma (`/api/platform/churches`) (4.89s).
+   - **Cenário 12 — Responsividade e Layout:** Validação de renderização e visibilidade condicional nos viewports Desktop (1280px — tabela visível) e Mobile (375px — cartões visíveis e sem overflow horizontal) (3.85s).
 
-2. **Melhorias de Responsividade e Acessibilidade (`PlatformChurchesManager.tsx`):**
-   - Implementado layout responsivo dedicado para dispositivos móveis (`block sm:hidden` com cartões formatados) em conjunto com a tabela desktop (`hidden sm:block`), evitando rolagem horizontal ou quebra visual em telas pequenas (375px).
-   - Compartilhado o helper de badges de status (`getStatusBadge`) entre as duas visualizações.
-   - Adicionado `aria-label` descritivo aos botões de reenvio de convite para suporte a tecnologias assistivas.
-   - Botão de submissão ajustado para largura total em telas móveis (`w-full sm:w-auto`).
-   - Atualização automática do estado local da listagem para `membershipStatus = "active"` caso a resposta de reenvio retorne `already_accepted`.
+2. **Integridade Estrita de ACLs e Segurança de Dados:**
+   - O banco descartável foi reconstruído a partir do baseline e das migrations oficiais na ordem estrita (`20261012180000` a `20261015110000`).
+   - Todas as 16 verificações de ACLs foram confirmadas, mantendo estritamente revogados os acessos diretos da `service_role` nas tabelas `platform_operators`, `platform_church_onboardings` e `platform_church_owner_invitation_dispatches`.
+   - Operadores de plataforma sintéticos de teste foram cadastrados exclusivamente via SQL administrativo de setup no banco descartável, enquanto a aplicação e os testes operaram sob os papéis e identidades canônicos (`authenticated`, `service_role` e `anon`).
+   - As consultas de listagem e verificação na aplicação foram ajustadas para consultar tabelas de domínio acessíveis (`churches`, `church_memberships`, `church_team_invitations`, `people`), preservando o isolamento das tabelas internas de plataforma.
 
-3. **Validação Visual com Navegador Real (Google Chrome Headless via CDP):**
-   - Automação real executada via Chrome DevTools Protocol (CDP) nativo com o binário instalado do Google Chrome 155.0 (`--headless=new --remote-debugging-port=9222`) contra o servidor Next.js na porta 3456:
-     - Verificado o redirecionamento automático de `/platform` para `/platform/churches` (HTTP 307).
-     - Verificado o redirecionamento seguro para `/entrar?redirectTo=/platform/churches` para visitantes não autenticados.
-     - Inspeção do DOM real confirmando presença do formulário, inputs de e-mail e senha com seus tipos e atributos (`required`), botão de envio e títulos legíveis.
-     - Teste de viewport em Desktop (1280x800) confirmando exibição do banner lateral institucional.
-     - Teste de viewport em Mobile (375x667) confirmando ocultação apropriada do banner lateral para foco exclusivo no formulário.
+3. **Correção de Sequestro de Sessão no Aceite (`src/app/api/auth/accept-invite/logic.ts`):**
+   - O handler de aceite agora inspeciona preventivamente `supabase.auth.getUser()`. Se já existir uma sessão autenticada ativa no navegador, não executa `verifyOtp` com o hash do token de terceiro, preservando a identidade da sessão corrente e acionando o bloqueio seguro de divergência (HTTP 403 `identity_mismatch`).
 
-4. **Suíte Completa de Homologação Visual e Comportamental (`tests/platform-visual-homologation.test.ts`):**
-   - 8 testes cobrindo os 9 cenários do pacote:
-     - Cenário 1: Operador ativo sem membership de igreja acessa `/platform/churches` e recebe 200 OK com lista vazia.
-     - Cenário 2: Proxy preserva destino `/platform/churches` para usuário autenticado.
-     - Cenário 3: Owner comum de igreja e operador suspenso recebem negação (403 Forbidden).
-     - Cenários 4 & 9: Criação com sucesso e suporte a múltiplas igrejas com o mesmo nome e IDs distintos.
-     - Cenário 5: Repetição com a mesma chave de idempotência após timeout retorna replay (200 OK) sem duplicar e-mail.
-     - Cenário 6: Falha parcial (igreja criada, envio incerto) retorna 504 unconfirmed sem perder a igreja.
-     - Cenários 7 & 8: Reenvio bloqueado durante cooldown de coordenação (429) e bloqueado permanentemente após aceite do gestor (409 already_accepted).
-
-5. **Roteiro Concreto de Homologação Remota (`docs/ROTEIRO_HOMOLOGACAO_REMOTA.md`):**
-   - Documento estruturado detalhando:
-     - As 6 migrations necessárias em ordem estrita de dependência (`20261012180000` a `20261015110000`), com estado explicitado como **não verificado**.
-     - Nomes das variáveis de ambiente necessárias sem exposição de secrets.
-     - Procedimento SQL de bootstrap do operador inicial em `platform_operators`.
-     - Ordem recomendada de publicação (backup -> migrations -> grants -> bootstrap -> deploy web -> smoke tests).
-     - Critérios de aceite, aborto imediato e procedimento de recuperação.
-     - Estratégia conservadora de rollback (preservação de dados e proteções do banco, estados incertos bloqueados como fail-closed, reconciliação exclusivamente individual baseada em evidência e preferência por forward-fix).
+4. **Robustez, Cancelamento Ativo e Teardown Automático:**
+   - Suíte configurada com cancelamento ativo via `AbortController`, limites reais por etapa (10s para diagnóstico, 30s para navegação/elementos, 90s por cenário, 5 minutos global).
+   - Logs de execução com carimbos `[INÍCIO]`, `[CONCLUÍDO]` e duração individual sanitizada (sem tokens, senhas, cookies ou dados pessoais).
+   - Teardown garantido em bloco `finally`, eliminando processos zumbis (Chrome, Next.js, Gateway de e-mails e profiles temporários).
 
 ---
 
-## 2. Diferenciação Factual entre Testes Reais e Simulados
+## 2. Diferenciação Factual dos Testes Executados
 
-- **Navegador Real (Google Chrome via CDP):**
-  - **Navegação anônima e login**: Validação em navegador real da rota `/platform` redirecionando para `/platform/churches` (307), proteção de acesso anônimo com redirecionamento para `/entrar?redirectTo=/platform/churches`, presença e integridade dos inputs e botões no DOM de login, e adaptação responsiva de viewports (Desktop vs Mobile).
-- **Handlers com Supabase Simulado:**
-  - **Criação, reenvio e autorização**: Execução das lógicas de aplicação (`handleCreatePlatformChurch`, `handleResendOwnerInvitation`, `handleListPlatformChurches` e `proxy`) com clientes administrativos simulados que seguem rigorosamente os retornos e contratos das RPCs e tabelas do PostgreSQL.
-- **Navegador Autenticado Ponta a Ponta:**
-  - **Ainda pendente**: A validação visual ponta a ponta com sessão real de operador autenticado interagindo interativamente com o formulário `/platform/churches` e executando despachos em tempo real no navegador permanece pendente da disponibilização da infraestrutura completa de autenticação local ou do ambiente remoto de homologação.
-- **Infraestrutura Local e Ação Manual Necessária para o Docker:**
-  - O daemon do Docker Desktop no Windows requer elevação de privilégios para inicializar o serviço do sistema (`com.docker.service`).
-  - **Ação manual necessária**: Iniciar o **Docker Desktop** no Windows com privilégios de Administrador (ou executar `Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe" -Verb RunAs` aceitando o UAC do Windows) e aguardar o indicador de status exibir *Engine running*. Após essa inicialização manual única, os containers de teste (PostgreSQL e GoTrue) podem ser gerenciados normalmente via CLI sem nova elevação.
+- **Navegador Real Ponta a Ponta (Google Chrome via CDP):**
+  - **Status:** **100% Concluído e Aprovado** na suíte `tests/platform-authenticated-browser.test.ts`.
+  - Sessão real autenticada no navegador com interações completas no DOM (preenchimento de inputs, submissão de formulário, transições de rotas `/entrar`, `/platform/churches`, `/aceitar-convite`, `/central-pastoral`).
+- **Handlers com Supabase e PostgREST Locais:**
+  - **Status:** **100% Concluído e Aprovado** contra PostgreSQL 17 real, GoTrue real e PostgREST real rodando em containers Docker locais dedicados.
+  - RPCs atômicas executadas com sucesso (`platform_onboard_church_with_owner`, `platform_claim_owner_invitation_dispatch_lease`, `platform_record_owner_invitation_dispatch_attempt`, `platform_get_team_invitation_resumption_state`).
+- **Ambiente Remoto:**
+  - **Status:** **Não executado nesta rodada** (por definição de escopo). Roteiro completo e estratégia conservadora de rollback descritos em `docs/ROTEIRO_HOMOLOGACAO_REMOTA.md`.
 
 ---
 
@@ -72,14 +60,16 @@ Esta etapa realizou a homologação visual e comportamental no navegador para o 
 
 | Suíte de Testes | Arquivo | Resultado |
 | :--- | :--- | :--- |
-| Homologação Visual & CDP | `tests/platform-visual-homologation.test.ts` | **8/8 aprovados (100%)** |
+| Homologação Autenticada Real (12 Cenários) | `tests/platform-authenticated-browser.test.ts` | **1/1 aprovado — 12 cenários concluídos (100%)** |
+| Homologação Visual Inicial & CDP | `tests/platform-visual-homologation.test.ts` | **8/8 aprovados (100%)** |
 | Criação de Igreja e Reenvio | `tests/platform-church-creation-and-resend.test.ts` | **15/15 aprovados (100%)** |
 | Convites Seguros (Regressão Marco 2) | `tests/marco2-secure-invitations.test.mjs` | **26/26 aprovados (100%)** |
-| ESLint Específico | `src/proxy.ts`, `PlatformChurchesManager.tsx`, `tests/...` | **0 erros, 0 warnings** |
-| Build de Produção | `npm run build` (Turbopack) | **Compilado com sucesso (Exit 0)** |
+| ESLint Específico | Arquivos alterados em `src/` | **0 erros, 0 warnings** |
+| Build de Produção | `node tests/build-local.mjs` (Next.js Turbopack) | **Compilado com sucesso (Exit 0)** |
 
 ---
 
 ## 4. Próxima Ação
 
-- Executar a homologação remota seguindo as instruções de `docs/ROTEIRO_HOMOLOGACAO_REMOTA.md` em ambiente de Staging com acesso autorizado ao Supabase e provedor Resend.
+- O pacote de homologação autenticada local está integralmente aprovado.
+- Seguir o roteiro em `docs/ROTEIRO_HOMOLOGACAO_REMOTA.md` quando o operador autorizar a publicação e homologação no ambiente remoto.

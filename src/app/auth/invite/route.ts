@@ -25,7 +25,17 @@ function redirectToCleanPath(
   request: NextRequest,
   pathname: string,
 ): NextResponse {
-  const destination = new URL(pathname, request.nextUrl.origin);
+  const host =
+    request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+    request.headers.get("host");
+  const proto =
+    request.headers.get("x-forwarded-proto") ||
+    (request.url.startsWith("https") ? "https" : "http");
+
+  const destination = host
+    ? new URL(pathname, `${proto}://${host}`)
+    : new URL(pathname, request.url);
+
   const response = NextResponse.redirect(destination, 303);
   return applyPrivateRedirectHeaders(response);
 }

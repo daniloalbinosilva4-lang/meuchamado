@@ -188,30 +188,38 @@ export async function handleAcceptInvite(
     deps?.supabaseClient ??
     ((await createServerSupabaseClient()) as unknown as AcceptInviteSupabaseClientLike);
 
-  const tokenHash = cookieStore.get("_mc_otp_hash")?.value;
-  const verificationType = cookieStore.get("_mc_otp_type")?.value;
-
-  if (tokenHash && verificationType) {
-    const { error: otpError } = await supabase.auth.verifyOtp({
-      token_hash: tokenHash,
-      type: verificationType as "invite" | "email" | "magiclink",
-    });
-
-    if (otpError) {
-      console.error(
-        "[accept-invite] diagnostic_stage: missing_session (sessão ausente)",
-        {
-          code: otpError.code,
-        },
-      );
-      return genericFailure(401, true);
-    }
-  }
-
-  const {
+  // Se já houver um usuário autenticado na sessão, preserva a identidade atual
+  // e não consome OTP para outra conta
+  let {
     data: { user },
     error: userError,
   } = await supabase.auth.getUser();
+
+  if (!user) {
+    const tokenHash = cookieStore.get("_mc_otp_hash")?.value;
+    const verificationType = cookieStore.get("_mc_otp_type")?.value;
+
+    if (tokenHash && verificationType) {
+      const { error: otpError } = await supabase.auth.verifyOtp({
+        token_hash: tokenHash,
+        type: verificationType as "invite" | "email" | "magiclink",
+      });
+
+      if (otpError) {
+        console.error(
+          "[accept-invite] diagnostic_stage: missing_session (sessão ausente)",
+          {
+            code: otpError.code,
+          },
+        );
+        return genericFailure(401, true);
+      }
+
+      const postOtpUser = await supabase.auth.getUser();
+      user = postOtpUser.data.user;
+      userError = postOtpUser.error;
+    }
+  }
 
   if (userError || !user) {
     console.error(

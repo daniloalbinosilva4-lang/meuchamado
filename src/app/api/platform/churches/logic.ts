@@ -26,6 +26,18 @@ export type CreatePlatformChurchBody = {
   idempotencyKey?: unknown;
 };
 
+export type PlatformAdminQueryBuilderLike = {
+  select: (columns?: string) => PlatformAdminQueryBuilderLike;
+  order: (column: string, options?: { ascending?: boolean }) => PlatformAdminQueryBuilderLike;
+  limit: (count: number) => PlatformAdminQueryBuilderLike;
+  eq: (column: string, value: unknown) => PlatformAdminQueryBuilderLike;
+  in: (column: string, values: unknown[]) => PlatformAdminQueryBuilderLike;
+  maybeSingle: () => PromiseLike<{ data?: unknown; error?: unknown }>;
+  then: <TResult1 = { data?: unknown; error?: unknown }>(
+    onfulfilled?: ((value: { data?: unknown; error?: unknown }) => TResult1 | PromiseLike<TResult1>) | null
+  ) => PromiseLike<TResult1>;
+};
+
 export type PlatformAdminClientLike = {
   rpc: (
     functionName: string,
@@ -39,47 +51,7 @@ export type PlatformAdminClientLike = {
       details?: string;
     } | null;
   }>;
-  from: (table: string) => {
-    select: (columns?: string) => {
-      eq: (column: string, value: unknown) => {
-        maybeSingle: () => PromiseLike<{
-          data?: unknown;
-          error?: {
-            message?: string;
-            code?: string;
-            status?: number;
-            details?: string;
-          } | null;
-        }>;
-      };
-      order: (
-        column: string,
-        options?: { ascending?: boolean }
-      ) => {
-        limit: (count: number) => PromiseLike<{
-          data?: unknown;
-          error?: {
-            message?: string;
-            code?: string;
-            status?: number;
-            details?: string;
-          } | null;
-        }>;
-      };
-      in: (
-        column: string,
-        values: unknown[]
-      ) => PromiseLike<{
-        data?: unknown;
-        error?: {
-          message?: string;
-          code?: string;
-          status?: number;
-          details?: string;
-        } | null;
-      }>;
-    };
-  };
+  from: (table: string) => PlatformAdminQueryBuilderLike;
   auth?: {
     admin: {
       createUser: (attributes: {
@@ -460,84 +432,78 @@ export async function handleListPlatformChurches(
     return NextResponse.json({ error: "database_error" }, { status: 500 });
   }
 
-  // 2. Consulta de onboardings
+  // 2. Consulta de igrejas criadas recentemente com seu membership owner
   try {
-    const { data: onboardings, error } = await adminClient
-      .from("platform_church_onboardings")
-      .select(`
-        id,
-        church_id,
-        membership_id,
-        church_name_normalized,
-        invited_email_normalized,
-        display_name_normalized,
-        requires_password,
-        created_at
-      `)
+    const { data: churchesData, error: churchesError } = await adminClient
+      .from("churches")
+      .select("id, name, status, created_at")
       .order("created_at", { ascending: false })
       .limit(50);
 
-    if (error) {
+    if (churchesError) {
       return NextResponse.json({ error: "database_error" }, { status: 500 });
     }
 
-    const items = (onboardings as Array<Record<string, unknown>>) || [];
-    const churchIds = items.map((i) => i.church_id);
-    const membershipIds = items.map((i) => i.membership_id);
+    const churches = (churchesData as Array<Record<string, unknown>>) || [];
+    const churchIds = churches.map((c) => c.id);
 
     let memberships: Array<Record<string, unknown>> = [];
-    let dispatches: Array<Record<string, unknown>> = [];
-    let churches: Array<Record<string, unknown>> = [];
+    let invitations: Array<Record<string, unknown>> = [];
+    let peopleList: Array<Record<string, unknown>> = [];
 
-    if (items.length > 0) {
-      const [membershipsRes, dispatchesRes, churchesRes] = await Promise.all([
+    if (churchIds.length > 0) {
+      const [membershipsRes, invitationsRes] = await Promise.all([
         adminClient
           .from("church_memberships")
-          .select("id, status, accepted_at")
-          .in("id", membershipIds),
+          .select("id, church_id, status, accepted_at, person_id, auth_user_id")
+          .eq("role", "owner")
+          .in("church_id", churchIds),
         adminClient
-          .from("platform_church_owner_invitation_dispatches")
-          .select(
-            "membership_id, dispatch_status, last_attempt_at, cooldown_until, lease_expires_at"
-          )
-          .in("membership_id", membershipIds),
-        adminClient.from("churches").select("id, name, status").in("id", churchIds),
+          .from("church_team_invitations")
+          .select("church_id, membership_id, invited_email, invited_email_normalized, requires_password, created_at")
+          .in("church_id", churchIds)
+          .order("created_at", { ascending: false }),
       ]);
 
       memberships = (membershipsRes?.data as Array<Record<string, unknown>>) || [];
-      dispatches = (dispatchesRes?.data as Array<Record<string, unknown>>) || [];
-      churches = (churchesRes?.data as Array<Record<string, unknown>>) || [];
+      invitations = (invitationsRes?.data as Array<Record<string, unknown>>) || [];
+
+      const personIds = memberships.map((m) => m.person_id).filter(Boolean);
+      if (personIds.length > 0) {
+        const { data: peopleData } = await adminClient
+          .from("people")
+          .select("id, full_name")
+          .in("id", personIds);
+        peopleList = (peopleData as Array<Record<string, unknown>>) || [];
+      }
     }
 
-    const memMap = new Map(memberships.map((m) => [m.id, m]));
-    const dispMap = new Map(dispatches.map((d) => [d.membership_id, d]));
-    const churchMap = new Map(churches.map((c) => [c.id, c]));
+    const memByChurch = new Map(memberships.map((m) => [m.church_id, m]));
+    const invByChurch = new Map(invitations.map((inv) => [inv.church_id, inv]));
+    const personMap = new Map(peopleList.map((p) => [p.id, p]));
 
-    const result = items.map((item) => {
-      const ch = churchMap.get(item.church_id);
-      const mem = memMap.get(item.membership_id);
-      const disp = dispMap.get(item.membership_id);
+    const result = churches
+      .filter((ch) => memByChurch.has(ch.id))
+      .map((ch) => {
+        const mem = memByChurch.get(ch.id)!;
+        const inv = invByChurch.get(ch.id);
+        const person = mem.person_id ? personMap.get(mem.person_id) : null;
+        const invitedEmail = (inv?.invited_email_normalized as string) || (inv?.invited_email as string) || "";
+        const displayName = (person?.full_name as string) || (invitedEmail ? invitedEmail.split("@")[0] : "");
 
-      return {
-        churchId: item.church_id,
-        churchName: ch?.name || item.church_name_normalized,
-        membershipId: item.membership_id,
-        membershipStatus: mem?.status || "invited",
-        acceptedAt: mem?.accepted_at || null,
-        invitedEmail: item.invited_email_normalized,
-        displayName: item.display_name_normalized,
-        requiresPassword: item.requires_password,
-        createdAt: item.created_at,
-        dispatch: disp
-          ? {
-              status: disp.dispatch_status,
-              lastAttemptAt: disp.last_attempt_at,
-              cooldownUntil: disp.cooldown_until,
-              leaseExpiresAt: disp.lease_expires_at,
-            }
-          : null,
-      };
-    });
+        return {
+          churchId: ch.id,
+          churchName: ch.name,
+          membershipId: mem.id,
+          membershipStatus: mem.status || "invited",
+          acceptedAt: mem.accepted_at || null,
+          invitedEmail,
+          displayName,
+          requiresPassword: inv ? Boolean(inv.requires_password) : true,
+          createdAt: ch.created_at,
+          dispatch: null,
+        };
+      });
 
     return NextResponse.json({ ok: true, churches: result });
   } catch {

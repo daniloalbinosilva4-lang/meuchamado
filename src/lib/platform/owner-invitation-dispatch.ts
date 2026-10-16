@@ -433,6 +433,40 @@ export async function defaultAuthLinkGenerator(params: {
  * - Respostas 2xx sem identificador de mensagem válido (string 1..255) retornam erro controlado
  *   sem utilizar attemptId como substituto.
  */
+function getResendEndpoint(): string {
+  const customEndpoint = process.env.RESEND_API_BASE_URL?.trim();
+  if (!customEndpoint) {
+    return "https://api.resend.com/emails";
+  }
+
+  if (process.env.VERCEL_ENV === "production" || process.env.NEXT_PUBLIC_VERCEL_ENV === "production") {
+    throw new Error(
+      "RESEND_API_BASE_URL customizado não é permitido em ambiente de produção."
+    );
+  }
+
+  try {
+    const parsed = new URL(customEndpoint);
+    const isLoopback =
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "::1";
+
+    if (!isLoopback || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
+      throw new Error(
+        "RESEND_API_BASE_URL para testes locais deve utilizar estritamente loopback (localhost ou 127.0.0.1)."
+      );
+    }
+
+    return customEndpoint;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("RESEND_API_BASE_URL")) {
+      throw err;
+    }
+    throw new Error("Configuração de RESEND_API_BASE_URL inválida para testes.");
+  }
+}
+
 export async function createDefaultEmailProvider(options?: {
   timeoutMs?: number;
 }): Promise<OwnerInvitationDispatchEmailProvider> {
@@ -488,7 +522,8 @@ export async function createDefaultEmailProvider(options?: {
       }, timeoutMs);
 
       try {
-        const response = await fetch("https://api.resend.com/emails", {
+        const resendEndpoint = getResendEndpoint();
+        const response = await fetch(resendEndpoint, {
           method: "POST",
           headers: {
             Authorization: `Bearer ${RESEND_API_KEY}`,
