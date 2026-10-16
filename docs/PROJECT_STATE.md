@@ -2,7 +2,7 @@
 
 - **Data de Atualização:** 16 de outubro de 2026
 - **Branch de Trabalho:** `fase2j-validada`
-- **HEAD Base:** `a923ef54b78cb8a2c728643f3534329951234b1d`
+- **HEAD Base:** `acca7d76525ab1963670d8acb7440f7780af430f`
 - **Escopo Desta Etapa:** Pacote — Homologação Autenticada Real no Navegador Local e Validação de ACLs (`tests/platform-authenticated-browser.test.ts`, `src/app/api/auth/accept-invite/logic.ts`, `src/app/aceitar-convite/page.tsx`, `src/app/api/platform/churches/logic.ts`, `src/app/api/platform/churches/[churchId]/owner-invitation/resend/logic.ts`, `src/app/platform/churches/page.tsx`, `docs/PROJECT_STATE.md`)
 
 ---
@@ -73,3 +73,14 @@ Esta etapa concluiu a homologação ponta a ponta em navegador real (Google Chro
 
 - O pacote de homologação autenticada local está integralmente aprovado.
 - Seguir o roteiro em `docs/ROTEIRO_HOMOLOGACAO_REMOTA.md` quando o operador autorizar a publicação e homologação no ambiente remoto.
+
+---
+
+## 5. Auditoria de Continuidade — 16 de outubro de 2026
+
+- A auditoria local confirmou que `next.config.ts` injetava variáveis de servidor no campo `env`, o que poderia incluir chaves administrativas do Supabase e a chave da API de e-mail no bundle do navegador. O campo foi removido; as rotas de servidor continuam lendo `process.env` diretamente.
+- Foi acrescentado `tests/next-config-secrets.test.mjs`, que impede a reintrodução das chaves de servidor no `next.config.ts`.
+- A revisão dos contratos de convite, identidade, retomada, reenvio e despacho não encontrou nova divergência entre rotas e RPCs versionadas. A elegibilidade de Auth no reenvio, os resultados ambíguos de timeout e o isolamento entre igrejas permanecem cobertos pela homologação local autenticada anterior; essa bateria não foi repetida porque a correção não alterou esses fluxos.
+- Validações desta continuidade: teste de regressão do `next.config.ts` aprovado e `node tests/build-local.mjs` aprovado (Next.js 16.2.10).
+- Bloqueio conhecido para um commit automático: `npx tsc --noEmit --incremental false` e `npm run lint` continuam falhando em testes preexistentes de backup/plataforma, sem relação com a correção de configuração. O build de produção, que valida o código do aplicativo, concluiu com sucesso.
+- Pendência de isolamento: a evidência local anterior cobre dois gestores de igrejas distintas; a homologação equivalente com identidades e dados remotos reais permanece pendente de autorização e não foi executada nesta continuidade.
