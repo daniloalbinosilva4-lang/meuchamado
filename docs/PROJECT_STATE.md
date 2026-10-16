@@ -2,8 +2,8 @@
 
 - **Data de Atualização:** 16 de outubro de 2026
 - **Branch de Trabalho:** `fase2j-validada`
-- **HEAD Base:** `02f4c7dc7ba555460bc06d0ff5edf76490315194`
-- **Escopo Desta Etapa:** Pacote — Homologação Autenticada Real no Navegador Local e Validação de ACLs (`tests/platform-authenticated-browser.test.ts`, `src/app/api/auth/accept-invite/logic.ts`, `src/app/aceitar-convite/page.tsx`, `src/app/api/platform/churches/logic.ts`, `src/app/api/platform/churches/[churchId]/owner-invitation/resend/logic.ts`, `src/app/platform/churches/page.tsx`, `docs/PROJECT_STATE.md`)
+- **HEAD Base:** `7c301426d38d362068f8dae3f53ab4730ce7f41c`
+- **Escopo Desta Etapa:** Pacote — Saneamento documental e preflight remoto (Fase 2J) (`docs/ROTEIRO_HOMOLOGACAO_REMOTA.md`, `docs/PROJECT_STATE.md`)
 
 ---
 
@@ -29,7 +29,7 @@ Esta etapa concluiu a homologação ponta a ponta em navegador real (Google Chro
 
 2. **Integridade Estrita de ACLs e Segurança de Dados:**
    - O banco descartável foi reconstruído a partir do baseline e das migrations oficiais na ordem estrita (`20261012180000` a `20261015110000`).
-   - Todas as 16 verificações de ACLs foram confirmadas, mantendo estritamente revogados os acessos diretos da `service_role` nas tabelas `platform_operators`, `platform_church_onboardings` e `platform_church_owner_invitation_dispatches`.
+   - Todas as 16 verificações de ACLs foram confirmadas, mantendo o acesso direto da `service_role` restrito exclusivamente a `SELECT` na tabela `platform_operators` (conforme explicitamente concedido pela migration 1) e estritamente revogados todos os privilégios diretos da `service_role` nas tabelas `platform_church_onboardings`, `platform_onboarding_auth_intents`, `platform_church_owner_invitation_dispatches` e `church_team_initial_password_intents`.
    - Operadores de plataforma sintéticos de teste foram cadastrados exclusivamente via SQL administrativo de setup no banco descartável, enquanto a aplicação e os testes operaram sob os papéis e identidades canônicos (`authenticated`, `service_role` e `anon`).
    - As consultas de listagem e verificação na aplicação foram ajustadas para consultar tabelas de domínio acessíveis (`churches`, `church_memberships`, `church_team_invitations`, `people`), preservando o isolamento das tabelas internas de plataforma.
 
@@ -95,3 +95,30 @@ Esta etapa concluiu a homologação ponta a ponta em navegador real (Google Chro
 - Escritas cruzadas em pessoa e ministério, e a tentativa de trocar `church_id`, retornaram HTTP 200 sem linhas afetadas por RLS; a criação de vínculo ministerial da Igreja B pelo gestor A recebeu HTTP 400. A inspeção administrativa local comprovou que pessoa, igreja, ministério e contagem de vínculos da outra igreja permaneceram intactos.
 - Convites de outra igreja não foram expostos (HTTP 200 com conjunto vazio por RLS). As duas sessões SSR autenticadas receberam HTTP 403 em `/api/platform/churches`.
 - Não houve vazamento de conteúdo sensível nas respostas ou logs do teste. A homologação remota com identidades/dados reais continua pendente de autorização; não foi acessado nenhum ambiente remoto.
+
+---
+
+## 7. Saneamento Documental e Preflight Remoto — 16 de outubro de 2026
+
+- **Saneamento Documental Concluído**:
+  - `docs/ROTEIRO_HOMOLOGACAO_REMOTA.md` foi corrigido para refletir com exatidão as 6 migrations oficiais:
+    1. Nome corrigido de `platform_church_onboarding_auth_intents` para `platform_onboarding_auth_intents` (Migration 3).
+    2. Nome corrigido de `team_invitation_initial_passwords` para `church_team_initial_password_intents` (Migration 6).
+    3. Removida menção à tabela inexistente de tentativas de despacho (`attempts` / `platform_church_owner_invitation_attempts`); o controle reside unicamente em `platform_church_owner_invitation_dispatches` (`current_attempt_id`) (Migration 5).
+    4. Corrigida a exigência de permissões RPC: funções administrativas têm execução restrita a `service_role` (`GRANT EXECUTE TO service_role`), com privilégios revogados de `public`, `anon` e `authenticated`.
+    5. Corrigida a declaração de ACLs de `platform_operators`: a migration 1 concede `SELECT` a `service_role`, enquanto as demais tabelas de controle têm acesso direto totalmente revogado para `service_role`.
+- **Preflight Remoto (Strictly Read-Only)**:
+  - **Identidade do Projeto**: Confirmada referência `tzhtvtgzxlfdmeupcgpg` (`Meu Chamado`, `https://tzhtvtgzxlfdmeupcgpg.supabase.co`).
+  - **Status de Conexão Direta ao Banco Remoto**: Bloqueada / Indisponível no ambiente de execução. Não há `DATABASE_URL`, `SUPABASE_DB_PASSWORD` ou token administrativo CLI (`SUPABASE_ACCESS_TOKEN`) configurados no ambiente local. Conforme protocolo fail-closed, nenhuma credencial sensível foi solicitada em texto e nenhum contorno de segurança foi tentado.
+  - **Inspeção Estrutural via Catálogos / Dump Remoto Autorizado (`schema_remoto.sql`)**:
+    - **Histórico de Migrations**: As 6 migrations da plataforma (`20261012180000` a `20261015110000`) ainda não foram aplicadas remotamente (nenhum objeto `platform_*` preexistente).
+    - **Tabelas Dependentes**: Confirmada existência e conformidade estrutural de `public.churches`, `public.church_memberships`, `public.church_team_invitations`, `public.church_team_audit_logs` e `auth.users`.
+    - **Unicidade de `church_memberships(id, church_id)`**: Confirmada presença da constraint `church_memberships_id_church_unique` (`UNIQUE (id, church_id)`), necessária para as FKs compostas das migrations 2, 5 e 6.
+    - **Extensões e UUID**: `gen_random_uuid()` disponível e operacional no PostgreSQL 17 remoto.
+    - **Owners e Permissões**: Tabelas e funções no schema `public` pertencem ao role `postgres`.
+    - **RLS**: Todas as tabelas dependentes possuem RLS habilitada; novas tabelas da plataforma aplicam `ENABLE ROW LEVEL SECURITY` e `FORCE ROW LEVEL SECURITY`.
+    - **Assinaturas de RPCs**: Assinaturas de `accept_team_invitation`, `create_or_replace_team_invitation` e `prepare_team_invitation` preservam total compatibilidade reversa com chamadores existentes.
+- **Validação da Estratégia de Implantação e Rollback**:
+  - Sequência estrita validada: `20261012180000` -> `20261012193000` -> `20261012213000` -> `20261012220000` -> `20261013200000` -> `20261015110000`.
+  - Plano de recuperação conservador pós-migration 6 (fail-closed, sem downgrade de RPC que retire validações de identidade pré-senha, sem updates massivos de status incerto e preferência por forward-fix) ratificado.
+  - Nenhuma migration foi aplicada e nenhum dado remoto foi alterado.

@@ -13,10 +13,10 @@ A entrega do módulo administrativo da plataforma (`/platform/churches`), criaç
 |---|---|---|---|
 | 1 | `supabase/migrations/20261012180000_platform_operators.sql` | Cria tabela `platform_operators`, RLS, status (`active`, `suspended`), índice único em `auth_user_id`. Base para autorização de operadores. | **Não verificado** |
 | 2 | `supabase/migrations/20261012193000_platform_create_church_with_owner_invitation.sql` | Cria tabela `platform_church_onboardings` e primeira versão da RPC `platform_create_church_with_owner_invitation`. | **Não verificado** |
-| 3 | `supabase/migrations/20261012213000_platform_onboarding_auth_intents.sql` | Cria tabela `platform_church_onboarding_auth_intents`, adiciona colunas `invited_auth_user_id` e `requires_password` em `platform_church_onboardings`. | **Não verificado** |
+| 3 | `supabase/migrations/20261012213000_platform_onboarding_auth_intents.sql` | Cria tabela `platform_onboarding_auth_intents`, adiciona colunas `invited_auth_user_id` e `requires_password` em `platform_church_onboardings`. | **Não verificado** |
 | 4 | `supabase/migrations/20261012220000_platform_create_church_with_auth_intents.sql` | Implementa RPCs de intents e versão reconciliada de criação de igreja com chave de idempotência do operador. | **Não verificado** |
-| 5 | `supabase/migrations/20261013200000_platform_owner_invitation_dispatch_coordination.sql` | Cria `platform_church_owner_invitation_dispatches` e `attempts`; implementa RPCs de lease, mark in-flight, finalização e substituição de convite (`replace_with_dispatch`). | **Não verificado** |
-| 6 | `supabase/migrations/20261015110000_platform_initial_password_and_acceptance_resumption.sql` | Cria tabela `team_invitation_initial_passwords`, RPCs de tentativa de senha (`acquire`, `finalize`), validação de identidade pré-senha e preservação de senha no reenvio. | **Não verificado** |
+| 5 | `supabase/migrations/20261013200000_platform_owner_invitation_dispatch_coordination.sql` | Cria `platform_church_owner_invitation_dispatches`; implementa RPCs de lease, mark in-flight, finalização e substituição de convite (`replace_with_dispatch`). | **Não verificado** |
+| 6 | `supabase/migrations/20261015110000_platform_initial_password_and_acceptance_resumption.sql` | Cria tabela `church_team_initial_password_intents`, RPCs de tentativa de senha (`acquire`, `finalize`), validação de identidade pré-senha e preservação de senha no reenvio. | **Não verificado** |
 
 ---
 
@@ -73,7 +73,7 @@ flowchart TD
 
 1. **Backup Pré-Deploy**: Gerar snapshot completo da base de dados remota via console Supabase.
 2. **Execução das Migrations**: Executar as migrations 1 a 6 em bloco transacional controlado (`supabase db push` ou runner com validação de exit code).
-3. **Validação de Permissões RPC**: Assegurar que as novas funções estejam com `GRANT EXECUTE TO authenticated, service_role` conforme especificado nas migrations.
+3. **Validação de Permissões RPC**: Assegurar que as novas funções administrativas estejam com execução restrita a `service_role` (`GRANT EXECUTE TO service_role`), com privilégios revogados de `public`, `anon` e `authenticated`, conforme especificado nas migrations.
 4. **Bootstrap do Operador**: Executar o SQL de bootstrap para a conta administrativa.
 5. **Deploy da Aplicação**: Publicar o código da branch na Vercel/Ambiente de Staging.
 6. **Smoke Tests no Navegador**: Executar o checklist de validação em produção.
@@ -132,7 +132,7 @@ Com a conta do operador inicial em ambiente remoto:
 Caso surjam problemas após a publicação remota, deve ser adotada a seguinte postura operacional:
 
 1. **Preservar Dados, Intents e Proteções do Banco**:
-   - Manter integralmente a integridade referencial, tabelas de auditoria (`platform_church_onboardings`, `platform_church_owner_invitation_dispatches`, `platform_church_owner_invitation_attempts`, `church_team_initial_password_intents`) e todas as regras de segurança ativas no PostgreSQL. Nenhuma tabela deve ser descartada (`DROP TABLE`).
+   - Manter integralmente a integridade referencial, tabelas de auditoria (`platform_church_onboardings`, `platform_church_owner_invitation_dispatches`, `church_team_initial_password_intents`) e todas as regras de segurança ativas no PostgreSQL. Nenhuma tabela deve ser descartada (`DROP TABLE`).
 2. **Manter Estados Incertos Bloqueados (Fail-Closed)**:
    - Registros em `unknown_outcome` ou `in_progress` devem permanecer impedidos de concluir o aceite ou sofrer nova tentativa até que sua situação real seja esclarecida. **Ausência de comprovação não pode virar confirmação**. É estritamente proibido executar comandos coletivos de atualização de status para contornar bloqueios.
 3. **Preferir Correção Adiante (Forward-Fix)**:
