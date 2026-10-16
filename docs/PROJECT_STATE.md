@@ -2,7 +2,7 @@
 
 - **Data de Atualização:** 16 de outubro de 2026
 - **Branch de Trabalho:** `fase2j-validada`
-- **HEAD Base:** `acca7d76525ab1963670d8acb7440f7780af430f`
+- **HEAD Base:** `02f4c7dc7ba555460bc06d0ff5edf76490315194`
 - **Escopo Desta Etapa:** Pacote — Homologação Autenticada Real no Navegador Local e Validação de ACLs (`tests/platform-authenticated-browser.test.ts`, `src/app/api/auth/accept-invite/logic.ts`, `src/app/aceitar-convite/page.tsx`, `src/app/api/platform/churches/logic.ts`, `src/app/api/platform/churches/[churchId]/owner-invitation/resend/logic.ts`, `src/app/platform/churches/page.tsx`, `docs/PROJECT_STATE.md`)
 
 ---
@@ -84,3 +84,14 @@ Esta etapa concluiu a homologação ponta a ponta em navegador real (Google Chro
 - Validações desta continuidade: teste de regressão do `next.config.ts` aprovado e `node tests/build-local.mjs` aprovado (Next.js 16.2.10).
 - Bloqueio conhecido para um commit automático: `npx tsc --noEmit --incremental false` e `npm run lint` continuam falhando em testes preexistentes de backup/plataforma, sem relação com a correção de configuração. O build de produção, que valida o código do aplicativo, concluiu com sucesso.
 - Pendência de isolamento: a evidência local anterior cobre dois gestores de igrejas distintas; a homologação equivalente com identidades e dados remotos reais permanece pendente de autorização e não foi executada nesta continuidade.
+
+---
+
+## 6. Homologação Multi-tenant Local A/B — 16 de outubro de 2026
+
+- A suíte `tests/platform-multitenant-isolation.test.ts` reconstruiu um laboratório descartável com PostgreSQL, GoTrue e PostgREST locais; aplicou o baseline versionado e as seis migrations da plataforma. Os recursos `mc-test-*` e a rede `mc-test-net` foram removidos ao final.
+- Foram criadas Igreja A e Igreja B, cada uma com gestor `pastor`, pessoa, ministério, vínculo ministerial, próximo passo e convite sintéticos. As operações que simulam usuários usaram JWTs individuais emitidos pelo GoTrue local; a credencial administrativa foi restrita ao preparo e à conferência final do estado.
+- A e B leram apenas os próprios dados autorizados. Leituras cruzadas de pessoas, ministérios, vínculos ministeriais e próximos passos retornaram HTTP 200 com conjunto vazio por RLS. Cada gestor também recebeu apenas o próprio `church_membership`.
+- Escritas cruzadas em pessoa e ministério, e a tentativa de trocar `church_id`, retornaram HTTP 200 sem linhas afetadas por RLS; a criação de vínculo ministerial da Igreja B pelo gestor A recebeu HTTP 400. A inspeção administrativa local comprovou que pessoa, igreja, ministério e contagem de vínculos da outra igreja permaneceram intactos.
+- Convites de outra igreja não foram expostos (HTTP 200 com conjunto vazio por RLS). As duas sessões SSR autenticadas receberam HTTP 403 em `/api/platform/churches`.
+- Não houve vazamento de conteúdo sensível nas respostas ou logs do teste. A homologação remota com identidades/dados reais continua pendente de autorização; não foi acessado nenhum ambiente remoto.
