@@ -199,3 +199,19 @@ Esta etapa concluiu a homologação ponta a ponta em navegador real (Google Chro
 ### 8.5 Parecer Técnico Operacional: APTO COM RESSALVAS
 - O projeto e a documentação estão tecnicamente preparados para a implantação das 6 migrations da Fase 2J.
 - A ressalva decorre da impossibilidade de validar o backup do banco de dados por via programática read-only, tornando indispensável a verificação manual no Supabase Dashboard e o disparo de um snapshot manual prévio como condição bloqueante para o GO.
+
+---
+
+## 9. Homologação das Fases 75.4 e 75.5 e Decisão de Produto da Fase 12.B — 21 de outubro de 2026
+
+- **Homologação Local Aprovada (Fases 75.4 e 75.5):**
+  - Vínculo seguro de contas e persistência em 3 níveis (armazenamento local, perfil `user_profiles.preferences` e tabelas relacionais `participants`/`results`) totalmente homologados no app móvel.
+  - Auditoria completa da RPC `link_church_membership_person`: implementada blindagem anti-usurpação (nem `owner` pode tomar o cadastro de outro membro se contatos divergirem), concorrência serializada via `FOR UPDATE` e índice único parcial `idx_church_memberships_unique_active_person`.
+  - Matriz de testes: 10/10 cenários reais de banco isolado aprovados, 56/56 testes mobile aprovados, 454/454 testes web unitários aprovados, 21/21 verificações do Expo Doctor aprovadas.
+  - Situação de Staging: Nenhuma alteração remota aplicada; aguardando autorização expressa do operador para a migração RPC e emissão do APK `versionCode: 3`.
+
+- **Decisão de Produto Registrada (Fase 12.B — Bíblia e Leitura das Escrituras):**
+  - Registrada no Roadmap oficial (`docs/ROADMAP.md`) como **FASE 12.B — BÍBLIA E LEITURA DAS ESCRITURAS**, com classificação **FUTURO PLANEJADO** (evolução entre Versões 1.0 e 2.0).
+  - Decisão arquitetural formal vinculante registrada em `docs/DECISIONS.md` (**D-013**): proibido o acoplamento à tradução inicial BLIVRE. A arquitetura de dados e serviços deve nascer estritamente multiversão.
+  - Referência bíblica canônica neutra que preserva anotações, destaques e sermões ao alternar traduções; soberania do membro na seleção individual da tradução de leitura; diretrizes de licenciamento Creative Commons (CC BY) para a BLIVRE e backlog de versões proprietárias (NVI, NVT, NAA) mantidas como FUTURO sujeito a autorização formal.
+  - Escopo da etapa atual: estritamente documental. Nenhuma funcionalidade bíblica foi implementada.
