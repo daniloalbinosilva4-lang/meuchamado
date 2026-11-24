@@ -813,7 +813,9 @@ test("10. fluxo ponta a ponta: link com token_hash -> verifyOtp -> definicao de 
         return cookiesMap.get(name);
       },
     },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     supabaseClient: mockSupabaseClient as any,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     adminClient: mockAdminDb as any,
   });
 
@@ -924,7 +926,9 @@ test("11. fluxo com sessao divergente: autenticado com usuario B tenta aceitar c
         return cookiesMap.get(name);
       },
     },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     supabaseClient: mockSupabaseClient as any,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     adminClient: mockAdminDb as any,
   });
 

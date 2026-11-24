@@ -16,6 +16,7 @@ import {
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { AcceptInviteForm } from "./AcceptInviteForm";
+import { SignOutButton } from "@/components/auth/SignOutButton";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +64,50 @@ export default async function AcceptInvitePage() {
     const resumption = Array.isArray(resRows) ? resRows[0] : resRows;
 
     if (resumption) {
+      if (
+        resumption.rejection_reason === "identity_mismatch" ||
+        resumption.rejection_reason === "email_mismatch"
+      ) {
+        return (
+          <main className="flex min-h-screen items-center justify-center overflow-x-hidden bg-[#F7F2E8] px-5 py-10 text-[#0B1B32]">
+            <Card className="w-full max-w-xl text-center">
+              <ShieldAlert className="mx-auto h-12 w-12 text-[#C89B3C]" />
+              <h1 className="mt-5 text-3xl font-black text-[#0B1B32]">
+                Conta incorreta conectada
+              </h1>
+              <p className="mt-4 leading-7 text-[#0B1B32]/75">
+                Você já possui uma sessão ativa em outra conta, mas este convite foi enviado para outro destinatário.
+              </p>
+              <p className="mt-2 text-sm text-[#0B1B32]/65">
+                Para aceitar este convite, saia da conta atual e acesse o link novamente.
+              </p>
+              <div className="mt-7">
+                <SignOutButton mode="inline" />
+              </div>
+            </Card>
+          </main>
+        );
+      }
+
+      if (resumption.rejection_reason === "membership_suspended_or_revoked") {
+        return (
+          <main className="flex min-h-screen items-center justify-center overflow-x-hidden bg-[#F7F2E8] px-5 py-10 text-[#0B1B32]">
+            <Card className="w-full max-w-xl text-center">
+              <ShieldAlert className="mx-auto h-12 w-12 text-[#C89B3C]" />
+              <h1 className="mt-5 text-3xl font-black text-[#0B1B32]">
+                Acesso suspenso ou revogado
+              </h1>
+              <p className="mt-4 leading-7 text-[#0B1B32]/75">
+                O acesso ministerial vinculado a este convite foi suspenso ou revogado.
+              </p>
+              <p className="mt-2 text-sm text-[#0B1B32]/65">
+                Entre em contato com os administradores da sua igreja para mais informações.
+              </p>
+            </Card>
+          </main>
+        );
+      }
+
       // Se o convite já foi aceito anteriormente pelo usuário
       if (resumption.is_already_accepted) {
         redirect("/central-pastoral");
@@ -82,13 +127,13 @@ export default async function AcceptInvitePage() {
   // Estado bloqueado por tentativa em andamento
   if (passwordBlockedState === "in_progress") {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5 py-10 text-[#122B4A]">
+      <main className="flex min-h-screen items-center justify-center overflow-x-hidden bg-[#F7F2E8] px-5 py-10 text-[#0B1B32]">
         <Card className="w-full max-w-xl text-center">
-          <Timer className="mx-auto h-12 w-12 text-[#9B7C39]" />
-          <h1 className="mt-5 text-3xl font-black text-[#0B1D36]">
+          <Timer className="mx-auto h-12 w-12 text-[#C89B3C]" />
+          <h1 className="mt-5 text-3xl font-black text-[#0B1B32]">
             Definição de senha em processamento
           </h1>
-          <p className="mt-4 leading-7 text-[#122B4A]/65">
+          <p className="mt-4 leading-7 text-[#0B1B32]/75">
             Existe uma tentativa de definição de senha em andamento para este convite.
             Aguarde cerca de 1 minuto e recarregue a página.
           </p>
@@ -100,17 +145,17 @@ export default async function AcceptInvitePage() {
   // Estado bloqueado por resultado incerto
   if (passwordBlockedState === "unknown_outcome") {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5 py-10 text-[#122B4A]">
+      <main className="flex min-h-screen items-center justify-center overflow-x-hidden bg-[#F7F2E8] px-5 py-10 text-[#0B1B32]">
         <Card className="w-full max-w-xl text-center">
-          <ShieldAlert className="mx-auto h-12 w-12 text-amber-700" />
-          <h1 className="mt-5 text-3xl font-black text-[#0B1D36]">
+          <ShieldAlert className="mx-auto h-12 w-12 text-[#C89B3C]" />
+          <h1 className="mt-5 text-3xl font-black text-[#0B1B32]">
             Acesso temporariamente bloqueado
           </h1>
-          <p className="mt-4 leading-7 text-[#122B4A]/65">
+          <p className="mt-4 leading-7 text-[#0B1B32]/75">
             O resultado da definição de senha anterior não pôde ser confirmado no servidor.
             Por segurança, novas tentativas automáticas estão suspensas.
           </p>
-          <p className="mt-2 text-sm text-[#122B4A]/55">
+          <p className="mt-2 text-sm text-[#0B1B32]/65">
             Entre em contato com os administradores da sua igreja para solicitar o reenvio do convite.
           </p>
         </Card>
@@ -145,13 +190,13 @@ export default async function AcceptInvitePage() {
 
   if (invitationStateUnavailable) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5 py-10 text-[#122B4A]">
+      <main className="flex min-h-screen items-center justify-center overflow-x-hidden bg-[#F7F2E8] px-5 py-10 text-[#0B1B32]">
         <Card className="w-full max-w-xl text-center">
-          <CircleAlert className="mx-auto h-12 w-12 text-amber-700" />
-          <h1 className="mt-5 text-3xl font-black text-[#0B1D36]">
+          <CircleAlert className="mx-auto h-12 w-12 text-[#C89B3C]" />
+          <h1 className="mt-5 text-3xl font-black text-[#0B1B32]">
             Não foi possível validar agora
           </h1>
-          <p className="mt-4 leading-7 text-[#122B4A]/65">
+          <p className="mt-4 leading-7 text-[#0B1B32]/75">
             Tente novamente em alguns instantes. Seu convite foi preservado.
           </p>
         </Card>
@@ -174,21 +219,21 @@ export default async function AcceptInvitePage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5 py-10 text-[#122B4A]">
+    <main className="flex min-h-screen items-center justify-center overflow-x-hidden bg-[#F7F2E8] px-5 py-10 text-[#0B1B32]">
       <Card className="w-full max-w-xl">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#122B4A] text-white">
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#0B1B32] text-[#C89B3C]">
           <KeyRound className="h-7 w-7" />
         </div>
 
-        <p className="mt-7 text-xs font-extrabold uppercase tracking-[0.18em] text-[#9B7C39]">
+        <p className="mt-7 text-xs font-extrabold uppercase tracking-[0.18em] text-[#8B6A24]">
           Convite para o Meu Chamado
         </p>
 
-        <h1 className="mt-3 text-3xl font-black tracking-tight text-[#0B1D36]">
+        <h1 className="mt-3 text-3xl font-black tracking-tight text-[#0B1B32]">
           Finalize seu acesso
         </h1>
 
-        <p className="mt-4 leading-7 text-[#122B4A]/65">
+        <p className="mt-4 leading-7 text-[#0B1B32]/75">
           Você foi convidado para atuar como{" "}
           <strong>{getRoleLabel(invitationState.invited_role)}</strong> em{" "}
           <strong>{invitationState.church_name}</strong>.
@@ -199,10 +244,10 @@ export default async function AcceptInvitePage() {
           requiresPassword={effectiveRequiresPassword}
         />
 
-        <div className="mt-6 flex items-start gap-3 rounded-xl border border-[#122B4A]/10 bg-[#F6F2E9] px-4 py-3">
-          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#9B7C39]" />
+        <div className="mt-6 flex items-start gap-3 rounded-xl border border-[#0B1B32]/12 bg-[#F7F2E8] px-4 py-3">
+          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#C89B3C]" />
 
-          <p className="text-xs leading-5 text-[#122B4A]/60">
+          <p className="text-xs leading-5 text-[#0B1B32]/70">
             {effectiveRequiresPassword
               ? "Sua senha não é compartilhada com a igreja nem com os administradores."
               : "Este convite mantém sua senha atual e libera somente o acesso informado acima."}

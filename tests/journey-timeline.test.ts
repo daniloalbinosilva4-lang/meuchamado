@@ -67,3 +67,17 @@ test("does not project an inactive or unanchored Baptism milestone", () => {
     [growth],
   );
 });
+
+test("projects Baptism correctly when community_life is the terminal milestone", () => {
+  const projected = projectBaptismMilestone([life], baptism);
+  assert.equal(projected.length, 2);
+  assert.equal(projected[0].internalKey, "community_life");
+  assert.equal(projected[1].internalKey, "baptism");
+  assert.equal(projected[1].isProjected, true);
+});
+
+test("handles empty lists or null baptism milestone defensively", () => {
+  assert.deepEqual(projectBaptismMilestone([], baptism), []);
+  assert.deepEqual(projectBaptismMilestone([life], null), [life]);
+});
+

@@ -3,7 +3,9 @@ import { redirect, notFound } from "next/navigation";
 import { ArrowLeft, LayoutGrid } from "lucide-react";
 import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { AuthenticatedShell } from "@/components/layout/AuthenticatedShell";
 import { MembershipsManagement } from "./MembershipsManagement";
+import { MinistryHeaderActions } from "./MinistryHeaderActions";
 
 export const dynamic = "force-dynamic";
 
@@ -78,7 +80,8 @@ export default async function MinistryDetailPage({ params }: MinistryDetailPageP
     .map(p => ({ id: p.id, name: p.full_name }));
 
   return (
-    <main className="min-h-screen bg-[#F6F2E9] text-[#122B4A]">
+    <AuthenticatedShell role={context.role} userName={context.displayName}>
+      <main className="min-h-screen bg-[#F6F2E9] text-[#122B4A]">
       <header className="border-b border-[#122B4A]/10 bg-[#FFFCF7]">
         <div className="mx-auto flex min-h-20 max-w-7xl items-center justify-between gap-5 px-4 sm:px-6 lg:px-8">
           <div>
@@ -91,7 +94,7 @@ export default async function MinistryDetailPage({ params }: MinistryDetailPageP
               {ministry.name}
             </h1>
           </div>
-          <div>
+          <div className="flex items-center gap-3">
             <span className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-bold ${
               ministry.is_active
                 ? 'bg-emerald-100 text-emerald-800'
@@ -99,6 +102,12 @@ export default async function MinistryDetailPage({ params }: MinistryDetailPageP
             }`}>
               {ministry.is_active ? 'Ativo' : 'Inativo'}
             </span>
+            <MinistryHeaderActions
+              ministryId={ministry.id}
+              initialName={ministry.name}
+              initialDescription={ministry.description}
+              isActive={ministry.is_active}
+            />
           </div>
         </div>
       </header>
@@ -117,5 +126,6 @@ export default async function MinistryDetailPage({ params }: MinistryDetailPageP
         />
       </div>
     </main>
+    </AuthenticatedShell>
   );
 }

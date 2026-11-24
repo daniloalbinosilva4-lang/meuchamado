@@ -142,7 +142,8 @@ async function finishWithPublicResultSession({
 
     if (error) {
       console.error(
-        "Não foi possível concluir o Teste de Dons com sessão pública.",
+        "Não foi possível concluir o Teste de Dons com sessão pública via RPC:",
+        error.message,
       );
 
       return NextResponse.json(
@@ -236,12 +237,12 @@ export async function POST(request: NextRequest) {
 
   const participantId =
     typeof body.participantId === "string"
-      ? body.participantId
+      ? body.participantId.trim()
       : "";
 
   const assessmentToken =
     typeof body.assessmentToken === "string"
-      ? body.assessmentToken
+      ? body.assessmentToken.trim()
       : "";
 
   if (
@@ -326,8 +327,23 @@ export async function POST(request: NextRequest) {
   );
 
   if (error) {
+    if (
+      error.message?.includes("Tentativa inválida") ||
+      error.message?.includes("token de acesso incorreto")
+    ) {
+      return NextResponse.json(
+        {
+          message: "Tentativa de teste inválida.",
+        },
+        {
+          status: 400,
+        },
+      );
+    }
+
     console.error(
-      "Nao foi possivel concluir o Teste de Dons.",
+      "Nao foi possivel concluir o Teste de Dons via RPC oficial:",
+      error.message,
     );
 
     return NextResponse.json(

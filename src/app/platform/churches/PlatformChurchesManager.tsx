@@ -116,6 +116,12 @@ export function PlatformChurchesManager({
   const [creationResult, setCreationResult] = useState<CreationResult>(null);
 
   const [resendingId, setResendingId] = useState<string | null>(null);
+  const [generatingOnboardingId, setGeneratingOnboardingId] = useState<string | null>(null);
+  const [onboardingLinkResult, setOnboardingLinkResult] = useState<{
+    churchName: string;
+    url: string;
+    expiresAt: string;
+  } | null>(null);
   const [resendFeedback, setResendFeedback] = useState<{
     churchId: string;
     ok: boolean;
@@ -324,6 +330,45 @@ export function PlatformChurchesManager({
     }
   }, []);
 
+  const handleGenerateOnboardingLink = useCallback(async (church: PlatformChurchItem) => {
+    setGeneratingOnboardingId(church.churchId);
+    setResendFeedback(null);
+    setOnboardingLinkResult(null);
+
+    try {
+      const res = await fetch(
+        `/api/platform/churches/${encodeURIComponent(church.churchId)}/onboarding-link`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ label: "Implantação Inicial" }),
+        },
+      );
+      const data = await res.json();
+      if (res.ok && data.ok && data.onboardingUrl) {
+        setOnboardingLinkResult({
+          churchName: church.churchName,
+          url: data.onboardingUrl,
+          expiresAt: data.expiresAt,
+        });
+      } else {
+        setResendFeedback({
+          churchId: church.churchId,
+          ok: false,
+          message: data.error || "Não foi possível gerar o link de onboarding.",
+        });
+      }
+    } catch {
+      setResendFeedback({
+        churchId: church.churchId,
+        ok: false,
+        message: "Erro de rede ao gerar link de onboarding.",
+      });
+    } finally {
+      setGeneratingOnboardingId(null);
+    }
+  }, []);
+
   return (
     <main className="min-h-screen bg-[#F6F2E9] p-4 sm:p-8 text-[#0B1D36]">
       <div className="mx-auto max-w-5xl space-y-8">
@@ -529,6 +574,34 @@ export function PlatformChurchesManager({
           </div>
         )}
 
+        {onboardingLinkResult && (
+          <div className="p-4 rounded-xl border border-[#D4AF37]/50 bg-[#D4AF37]/10 text-xs space-y-2">
+            <div className="font-bold text-[#122B4A]">
+              Link de Onboarding Único gerado para {onboardingLinkResult.churchName}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                readOnly
+                value={onboardingLinkResult.url}
+                className="flex-1 min-w-[240px] rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(onboardingLinkResult.url);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#122B4A] text-white font-semibold hover:bg-[#0B1D36]"
+              >
+                Copiar Link
+              </button>
+            </div>
+            <div className="text-[11px] text-gray-600">
+              Válido até {new Date(onboardingLinkResult.expiresAt).toLocaleString("pt-BR")}
+            </div>
+          </div>
+        )}
+
         {/* Tabela / Listagem de Igrejas Onboarded */}
         <section className="space-y-4">
           <div className="flex items-center justify-between">
@@ -596,7 +669,7 @@ export function PlatformChurchesManager({
                         </div>
                       </div>
 
-                      <div>
+                      <div className="space-y-2">
                         {isAccepted ? (
                           <span className="block text-center text-xs text-gray-400 italic py-1">
                             Convite já aceito pelo gestor
@@ -612,6 +685,16 @@ export function PlatformChurchesManager({
                             {isResending ? "Reenviando..." : "Reenviar Convite"}
                           </button>
                         )}
+                        <button
+                          type="button"
+                          disabled={generatingOnboardingId === church.churchId}
+                          onClick={() => void handleGenerateOnboardingLink(church)}
+                          className="w-full py-2 px-3 rounded-lg text-xs font-semibold border border-[#122B4A]/20 bg-white text-[#122B4A] hover:bg-gray-50 disabled:opacity-50 transition"
+                        >
+                          {generatingOnboardingId === church.churchId
+                            ? "Gerando Link..."
+                            : "Gerar Link Onboarding"}
+                        </button>
                       </div>
                     </div>
                   );
@@ -672,21 +755,33 @@ export function PlatformChurchesManager({
                             })}
                           </td>
                           <td className="px-4 py-3 text-right">
-                            {isAccepted ? (
-                              <span className="text-[11px] text-gray-400 italic">
-                                Já ativado
-                              </span>
-                            ) : (
+                            <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                              {isAccepted ? (
+                                <span className="text-[11px] text-gray-400 italic">
+                                  Já ativado
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isResending}
+                                  onClick={() => handleResend(church)}
+                                  aria-label={`Reenviar convite para primeiro gestor de ${church.churchName}`}
+                                  className="px-3 py-1 rounded-lg text-xs font-semibold bg-[#122B4A]/10 text-[#122B4A] hover:bg-[#122B4A]/20 disabled:opacity-50 transition"
+                                >
+                                  {isResending ? "Reenviando..." : "Reenviar Convite"}
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                disabled={isResending}
-                                onClick={() => handleResend(church)}
-                                aria-label={`Reenviar convite para primeiro gestor de ${church.churchName}`}
-                                className="px-3 py-1 rounded-lg text-xs font-semibold bg-[#122B4A]/10 text-[#122B4A] hover:bg-[#122B4A]/20 disabled:opacity-50 transition"
+                                disabled={generatingOnboardingId === church.churchId}
+                                onClick={() => void handleGenerateOnboardingLink(church)}
+                                className="px-3 py-1 rounded-lg text-xs font-semibold border border-[#122B4A]/25 bg-white text-[#122B4A] hover:bg-gray-50 disabled:opacity-50 transition"
                               >
-                                {isResending ? "Reenviando..." : "Reenviar Convite"}
+                                {generatingOnboardingId === church.churchId
+                                  ? "Gerando..."
+                                  : "Link Onboarding"}
                               </button>
-                            )}
+                            </div>
                           </td>
                         </tr>
                       );

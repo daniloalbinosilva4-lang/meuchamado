@@ -294,19 +294,22 @@ test("tokens stay out of clients, JSON and logs", async () => {
 });
 
 test("the invitation flow remains distinct and operational", async () => {
-  const [inviteRoute, acceptRoute] =
+  const [inviteRoute, acceptRoute, acceptLogic] =
     await Promise.all([
       source("src/app/auth/invite/route.ts"),
       source(
         "src/app/api/auth/accept-invite/route.ts",
       ),
+      source(
+        "src/app/api/auth/accept-invite/logic.ts",
+      ),
     ]);
 
   assert.match(inviteRoute, /TEAM_INVITATION_COOKIE/);
   assert.match(inviteRoute, /isValidTeamInvitationToken/);
-  assert.match(acceptRoute, /get_team_invitation_state/);
+  assert.match(acceptLogic, /get_team_invitation_state/);
   assert.match(
-    acceptRoute,
+    acceptLogic,
     /accept_team_invitation/,
   );
   assert.doesNotMatch(
@@ -314,7 +317,7 @@ test("the invitation flow remains distinct and operational", async () => {
     /PASSWORD_RECOVERY_COOKIE/,
   );
   assert.doesNotMatch(
-    acceptRoute,
+    acceptRoute + acceptLogic,
     /PASSWORD_RECOVERY_COOKIE/,
   );
 });

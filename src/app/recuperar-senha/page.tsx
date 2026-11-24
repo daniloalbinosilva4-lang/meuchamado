@@ -82,15 +82,15 @@ export default function RecoverPasswordPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5 py-10 text-[#122B4A]">
+    <main className="flex min-h-screen items-center justify-center overflow-x-hidden bg-[#F7F2E8] px-5 py-10 text-[#0B1B32]">
       <Card className="w-full max-w-lg">
-        <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#9B7C39]">
+        <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#8B6A24]">
           Recuperação de acesso
         </p>
-        <h1 className="mt-3 text-3xl font-black text-[#0B1D36]">
+        <h1 className="mt-3 text-3xl font-black text-[#0B1B32]">
           Redefina sua senha
         </h1>
-        <p className="mt-4 leading-7 text-[#122B4A]/65">
+        <p className="mt-4 leading-7 text-[#0B1B32]/75">
           Informe seu e-mail. Por segurança, a resposta será a mesma exista ou não uma conta.
         </p>
 
@@ -113,11 +113,11 @@ export default function RecoverPasswordPage() {
         ) : (
           <form onSubmit={handleSubmit} className="mt-7 space-y-5">
             <div>
-              <label htmlFor="recoveryEmail" className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/50">
+              <label htmlFor="recoveryEmail" className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#0B1B32]/70">
                 E-mail
               </label>
               <div className="relative mt-2">
-                <Mail className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#122B4A]/35" />
+                <Mail className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#0B1B32]/40" />
                 <input
                   id="recoveryEmail"
                   type="email"
@@ -125,7 +125,7 @@ export default function RecoverPasswordPage() {
                   required
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  className="min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white pl-12 pr-4 text-sm font-semibold outline-none transition focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20"
+                  className="min-h-12 w-full rounded-xl border border-[#0B1B32]/20 bg-white pl-12 pr-4 text-sm font-semibold text-[#0B1B32] outline-none transition focus:border-[#C89B3C] focus:ring-2 focus:ring-[#C89B3C]/25"
                 />
               </div>
             </div>
@@ -135,7 +135,7 @@ export default function RecoverPasswordPage() {
           </form>
         )}
 
-        <Link href="/entrar" className="mt-6 inline-block text-sm font-bold text-[#9B7C39]">
+        <Link href="/entrar" className="mt-6 inline-block text-sm font-bold text-[#8B6A24] hover:text-[#0B1B32]">
           Voltar ao login
         </Link>
       </Card>

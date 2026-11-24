@@ -5,7 +5,12 @@ import type {
   ReactNode,
 } from "react";
 
-type ButtonVariant = "primary" | "secondary" | "outline" | "ghost";
+type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "outline"
+  | "outline-light"
+  | "ghost";
 type ButtonSize = "sm" | "md" | "lg";
 
 type BaseProps = {
@@ -34,7 +39,9 @@ const variantStyles: Record<ButtonVariant, string> = {
   secondary:
     "bg-[#D4AF37] text-[#0B1D36] hover:bg-[#E2C15D] focus-visible:ring-[#D4AF37]",
   outline:
-    "border border-[#122B4A]/20 bg-[#FFFCF7] text-[#122B4A] hover:border-[#122B4A]/40 hover:bg-white focus-visible:ring-[#122B4A]/40",
+    "border border-slate-200 bg-white text-[#122B4A] hover:border-slate-300 hover:bg-slate-50 focus-visible:ring-[#122B4A]/40",
+  "outline-light":
+    "border-2 border-white/60 bg-transparent text-white hover:border-white hover:bg-white/15 focus-visible:ring-white/50",
   ghost:
     "bg-transparent text-[#122B4A] hover:bg-[#122B4A]/5 focus-visible:ring-[#122B4A]/30",
 };

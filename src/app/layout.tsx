@@ -1,12 +1,20 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Inter, Sora } from "next/font/google";
 import { SignOutButton } from "@/components/auth/SignOutButton";
 import { ServiceWorkerManager } from "@/components/system/ServiceWorkerManager";
+import { PwaInstallPrompt } from "@/components/system/PwaInstallPrompt";
+import { StagingEnvironmentIndicator } from "@/components/system/StagingEnvironmentIndicator";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
+});
+
+const sora = Sora({
+  variable: "--font-sora",
+  subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
 });
 
 const geistMono = Geist_Mono({
@@ -33,7 +41,17 @@ export const metadata: Metadata = {
   description:
     "Plataforma de Desenvolvimento Ministerial para acompanhar jornadas, desenvolver pessoas e fortalecer líderes.",
 
-  manifest: "/manifest.json",
+  manifest: "/manifest.webmanifest",
+
+  icons: {
+    icon: [
+      { url: "/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512x512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
 
   applicationName: "Meu Chamado",
 
@@ -71,14 +89,18 @@ export default function RootLayout({
   return (
     <html
       lang="pt-BR"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${inter.variable} ${sora.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-[#F6F2E9] font-sans text-[#122B4A]">
+      <body className="min-h-full overflow-x-hidden bg-white font-sans text-[#0B1D36]">
         {children}
 
         <SignOutButton mode="floating" />
 
+        <StagingEnvironmentIndicator />
+
         <ServiceWorkerManager />
+
+        <PwaInstallPrompt />
       </body>
     </html>
   );

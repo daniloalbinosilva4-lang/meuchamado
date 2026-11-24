@@ -14,11 +14,5 @@ export default async function PersonLayout({
 }: PersonLayoutProps) {
   const { id } = await params;
 
-  return (
-    <>
-      {children}
-
-      <PersonQuickActions personId={id} />
-    </>
-  );
+  return <>{children}</>;
 }

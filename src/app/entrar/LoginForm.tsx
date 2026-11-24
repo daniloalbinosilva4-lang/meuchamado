@@ -42,12 +42,23 @@ export function LoginForm({ redirectTo }: LoginFormProps) {
       });
 
       if (error) {
-        setErrorMessage("E-mail ou senha inválidos.");
+        const errorMsgLower = (error.message || "").toLowerCase();
+        if (errorMsgLower.includes("email not confirmed")) {
+          setErrorMessage(
+            "E-mail ainda não confirmado. Verifique sua caixa de entrada para ativar sua conta.",
+          );
+        } else if (errorMsgLower.includes("invalid login credentials")) {
+          setErrorMessage(
+            "E-mail ou senha inválidos. Verifique suas credenciais ou cadastre sua igreja para criar uma conta de teste.",
+          );
+        } else {
+          setErrorMessage(error.message || "E-mail ou senha inválidos.");
+        }
         return;
       }
 
-      router.replace(redirectTo);
-      router.refresh();
+      // Navegação completa para sincronizar cookies de sessão do Supabase com o servidor Next.js sem exigir F5
+      window.location.assign(redirectTo);
     } catch {
       setErrorMessage(
         "Não foi possível realizar o acesso. Verifique sua conexão e tente novamente.",
@@ -62,13 +73,13 @@ export function LoginForm({ redirectTo }: LoginFormProps) {
       <div>
         <label
           htmlFor="email"
-          className="text-xs font-extrabold uppercase tracking-[0.13em] text-[#122B4A]/55"
+          className="text-xs font-extrabold uppercase tracking-[0.13em] text-[#0B1B32]/70"
         >
           E-mail
         </label>
 
         <div className="relative mt-2">
-          <Mail className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#122B4A]/35" />
+          <Mail className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#0B1B32]/40" />
 
           <input
             id="email"
@@ -79,7 +90,7 @@ export function LoginForm({ redirectTo }: LoginFormProps) {
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             placeholder="seu.email@igreja.com"
-            className="min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white pl-12 pr-4 text-sm font-semibold text-[#0B1D36] outline-none transition focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20"
+            className="min-h-12 w-full rounded-xl border border-[#0B1B32]/20 bg-white pl-12 pr-4 text-sm font-semibold text-[#0B1B32] outline-none transition focus:border-[#C89B3C] focus:ring-2 focus:ring-[#C89B3C]/25"
           />
         </div>
       </div>
@@ -87,13 +98,13 @@ export function LoginForm({ redirectTo }: LoginFormProps) {
       <div>
         <label
           htmlFor="password"
-          className="text-xs font-extrabold uppercase tracking-[0.13em] text-[#122B4A]/55"
+          className="text-xs font-extrabold uppercase tracking-[0.13em] text-[#0B1B32]/70"
         >
           Senha
         </label>
 
         <div className="relative mt-2">
-          <LockKeyhole className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#122B4A]/35" />
+          <LockKeyhole className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#0B1B32]/40" />
 
           <input
             id="password"
@@ -104,14 +115,14 @@ export function LoginForm({ redirectTo }: LoginFormProps) {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             placeholder="Digite sua senha"
-            className="min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white pl-12 pr-12 text-sm font-semibold text-[#0B1D36] outline-none transition focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20"
+            className="min-h-12 w-full rounded-xl border border-[#0B1B32]/20 bg-white pl-12 pr-12 text-sm font-semibold text-[#0B1B32] outline-none transition focus:border-[#C89B3C] focus:ring-2 focus:ring-[#C89B3C]/25"
           />
 
           <button
             type="button"
             onClick={() => setShowPassword((current) => !current)}
             aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
-            className="absolute right-4 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#122B4A]/45 transition hover:bg-[#122B4A]/5 hover:text-[#122B4A]"
+            className="absolute right-4 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#0B1B32]/50 transition hover:bg-[#0B1B32]/5 hover:text-[#0B1B32]"
           >
             {showPassword ? (
               <EyeOff className="h-5 w-5" />
@@ -125,7 +136,7 @@ export function LoginForm({ redirectTo }: LoginFormProps) {
       <div className="text-right">
         <Link
           href="/recuperar-senha"
-          className="text-sm font-bold text-[#9B7C39] transition hover:text-[#7E642D]"
+          className="text-sm font-bold text-[#8B6A24] transition hover:text-[#0B1B32]"
         >
           Esqueci minha senha
         </Link>
@@ -156,12 +167,24 @@ export function LoginForm({ redirectTo }: LoginFormProps) {
         )}
       </Button>
 
-      <div className="flex items-start gap-3 rounded-xl bg-[#F6F2E9] px-4 py-3">
-        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#9B7C39]" />
+      <div className="flex items-start gap-3 rounded-xl bg-[#F7F2E8] px-4 py-3">
+        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#C89B3C]" />
 
-        <p className="text-xs leading-5 text-[#122B4A]/60">
+        <p className="text-xs leading-5 text-[#0B1B32]/70">
           O acesso é restrito a pessoas autorizadas pela igreja. Seus dados de
           sessão são protegidos pelo Supabase.
+        </p>
+      </div>
+
+      <div className="border-t border-[#0B1B32]/10 pt-4 text-center">
+        <p className="text-xs text-[#0B1B32]/70">
+          Primeiro acesso ou quer cadastrar sua igreja?{" "}
+          <Link
+            href="/cadastro-igreja"
+            className="font-bold text-[#8B6A24] transition hover:text-[#0B1B32] hover:underline"
+          >
+            Cadastre sua igreja aqui
+          </Link>
         </p>
       </div>
     </form>

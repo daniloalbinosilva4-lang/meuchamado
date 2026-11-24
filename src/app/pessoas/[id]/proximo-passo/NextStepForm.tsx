@@ -16,7 +16,11 @@ import {
   ShieldCheck,
   UserRoundCheck,
 } from "lucide-react";
-import { NEXT_STEP_TEMPLATES, type NextStepTemplate } from "@/lib/next-step-templates";
+import {
+  getEligibleNextStepTemplates,
+  type NextStepTemplate,
+} from "@/lib/next-step-templates";
+import { normalizeSmallGroupTerm } from "@/lib/small-group-term";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 
@@ -34,6 +38,7 @@ type NextStepFormProps = {
   defaultResponsiblePersonId:
     | string
     | null;
+  smallGroupTerm?: string | null;
 };
 
 type CreateNextStepResponse = {
@@ -42,14 +47,16 @@ type CreateNextStepResponse = {
   created: boolean;
 };
 
-function getRoleLabel(role: string): string {
+function getRoleLabel(role: string, smallGroupTerm?: string | null): string {
+  const groupTerm = normalizeSmallGroupTerm(smallGroupTerm);
   const labels: Record<string, string> = {
     owner: "Proprietário",
     administrator: "Administrador",
     pastor: "Pastor",
     leader: "Líder",
     discipler: "Discipulador",
-    cell_leader: "Líder de Life",
+    cell_leader: `Líder de ${groupTerm}`,
+    caregiver: "Cuidador Aprovado",
   };
 
   return labels[role] ?? role;
@@ -94,6 +101,7 @@ export function NextStepForm({
   suggestedTemplateIds,
   leaders,
   defaultResponsiblePersonId,
+  smallGroupTerm,
 }: NextStepFormProps) {
   const requestIdRef =
     useRef<string | null>(null);
@@ -305,12 +313,14 @@ export function NextStepForm({
     );
   }
 
+  const allTemplates = getEligibleNextStepTemplates([], undefined, smallGroupTerm);
+
   if (stepMode === "select_template") {
     const suggestedTemplates = suggestedTemplateIds
-      .map(id => NEXT_STEP_TEMPLATES.find(t => t.id === id))
+      .map(id => allTemplates.find(t => t.id === id))
       .filter((t): t is NextStepTemplate => Boolean(t));
 
-    const otherTemplates = NEXT_STEP_TEMPLATES.filter(t => !suggestedTemplateIds.includes(t.id));
+    const otherTemplates = allTemplates.filter(t => !suggestedTemplateIds.includes(t.id));
 
     return (
       <div className="space-y-6">
@@ -425,26 +435,65 @@ export function NextStepForm({
       <Card>
         <div>
           <label
-            htmlFor="title"
+            htmlFor="template-select"
             className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.13em] text-[#122B4A]/55"
           >
             <ClipboardCheck className="h-4 w-4 text-[#9B7C39]" />
-            Título da ação
+            Ação Pastoral (Lista Padronizada)
           </label>
 
-          <input
-            id="title"
-            name="title"
-            type="text"
-            required
-            maxLength={180}
-            value={title}
-            onChange={(event) =>
-              setTitle(event.target.value)
-            }
-            placeholder="Ex: Convidar para conhecer um ministério"
+          <select
+            id="template-select"
+            value={allTemplates.find((t) => t.title === title)?.id ?? (title ? "custom" : "")}
+            onChange={(event) => {
+              const selectedId = event.target.value;
+              if (selectedId === "custom") {
+                setTitle("");
+                setReason("");
+                setDescription("");
+                setPriority("medium");
+              } else {
+                const found = allTemplates.find((t) => t.id === selectedId);
+                if (found) {
+                  setTitle(found.title);
+                  setReason(found.reason);
+                  setDescription(found.description);
+                  setPriority(found.priority);
+                }
+              }
+            }}
             className="mt-2 min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white px-4 text-sm font-semibold text-[#0B1D36] outline-none transition focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20"
-          />
+          >
+            <option value="" disabled>Selecione uma ação padronizada...</option>
+            {allTemplates.map((tmpl) => (
+              <option key={tmpl.id} value={tmpl.id}>
+                {tmpl.title}
+              </option>
+            ))}
+            <option value="custom">Outro (personalizado)...</option>
+          </select>
+
+          {(!allTemplates.some((t) => t.title === title) || title === "") && (
+            <div className="mt-4">
+              <label
+                htmlFor="title"
+                className="block text-xs font-bold text-[#122B4A]/70 mb-1"
+              >
+                Título personalizado da ação *
+              </label>
+              <input
+                id="title"
+                name="title"
+                type="text"
+                required
+                maxLength={180}
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder="Ex: Convidar para conhecer um ministério"
+                className="min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white px-4 text-sm font-semibold text-[#0B1D36] outline-none transition focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20"
+              />
+            </div>
+          )}
         </div>
 
         <div className="mt-6">
@@ -573,7 +622,7 @@ export function NextStepForm({
                 value={leader.personId}
               >
                 {leader.name} —{" "}
-                {getRoleLabel(leader.role)}
+                {getRoleLabel(leader.role, smallGroupTerm)}
               </option>
             ))}
           </select>

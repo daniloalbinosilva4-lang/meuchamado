@@ -89,64 +89,112 @@ function createMockAdminClient(config: {
       return { data: null, error: null };
     },
     from(table: string) {
-      return {
-        select() {
-          return {
-            eq() {
-              return {
-                async maybeSingle() {
-                  if (table === "platform_operators") {
-                    return { data: config.operator ?? null, error: null };
+      function makeQuery() {
+        const query: Record<string, unknown> & {
+          then: (
+            resolve: (val: { data: unknown; error: unknown }) => void,
+            reject: (err: unknown) => void,
+          ) => void;
+          select: () => unknown;
+          eq: () => unknown;
+          in: () => unknown;
+          is: () => unknown;
+          order: () => unknown;
+          limit: () => unknown;
+          maybeSingle: () => Promise<{ data: unknown; error: unknown }>;
+        } = {
+          then(resolve, reject) {
+            try {
+              let data: unknown = null;
+              if (table === "churches") {
+                data = config.church ? [config.church] : [];
+              } else if (table === "church_memberships") {
+                const onboardingRecord = config.onboarding as Record<string, unknown> | null | undefined;
+                const churchId =
+                  (typeof onboardingRecord?.church_id === "string" ? onboardingRecord.church_id : null) ??
+                  config.church?.id ??
+                  "church-1";
+                const mem = config.membership
+                  ? {
+                      church_id: churchId,
+                      ...config.membership,
+                    }
+                  : null;
+                data = mem ? [mem] : [];
+              } else if (table === "platform_church_onboardings") {
+                data = config.onboarding ? [config.onboarding] : [];
+              } else if (table === "church_team_invitations") {
+                data = config.onboarding
+                  ? [
+                      {
+                        church_id: config.onboarding.church_id ?? "church-1",
+                        membership_id: config.onboarding.membership_id ?? "mem-1",
+                        invited_email: config.onboarding.invited_email_normalized,
+                        invited_email_normalized: config.onboarding.invited_email_normalized,
+                        requires_password: config.onboarding.requires_password,
+                        created_at: config.onboarding.created_at,
+                      },
+                    ]
+                  : [];
+              } else if (table === "people") {
+                data = config.onboarding?.display_name_normalized
+                  ? [{ id: "p-1", full_name: config.onboarding.display_name_normalized }]
+                  : [];
+              }
+              resolve({ data, error: null });
+            } catch (err) {
+              reject(err);
+            }
+          },
+          select() {
+            return query;
+          },
+          eq() {
+            return query;
+          },
+          in() {
+            return query;
+          },
+          is() {
+            return query;
+          },
+          order() {
+            return query;
+          },
+          limit() {
+            return query;
+          },
+          async maybeSingle() {
+            if (table === "platform_operators") {
+              return { data: config.operator ?? null, error: null };
+            }
+            if (table === "churches") {
+              return { data: config.church ?? null, error: null };
+            }
+            if (table === "platform_church_onboardings") {
+              return { data: config.onboarding ?? null, error: null };
+            }
+            if (table === "church_memberships") {
+              return { data: config.membership ?? null, error: null };
+            }
+            if (table === "church_team_invitations") {
+              const data = config.onboarding
+                ? {
+                    invited_email_normalized: config.onboarding.invited_email_normalized ?? "pastor@ativa.org",
+                    requires_password: config.onboarding.requires_password ?? false,
                   }
-                  if (table === "churches") {
-                    return { data: config.church ?? null, error: null };
-                  }
-                  if (table === "platform_church_onboardings") {
-                    return { data: config.onboarding ?? null, error: null };
-                  }
-                  if (table === "church_memberships") {
-                    return { data: config.membership ?? null, error: null };
-                  }
-                  return { data: null, error: null };
-                },
-                order() {
-                  return {
-                    limit() {
-                      return {
-                        async maybeSingle() {
-                          return { data: null, error: null };
-                        },
-                      };
-                    },
-                  };
-                },
-                is() {
-                  return this;
-                },
-              };
-            },
-            order() {
-              return {
-                limit() {
-                  return {
-                    async maybeSingle() {
-                      return { data: null, error: null };
-                    },
-                    data: config.onboarding ? [config.onboarding] : [],
-                    error: null,
-                  };
-                },
-              };
-            },
-            in() {
-              return Promise.resolve({
-                data: config.membership ? [config.membership] : [],
-                error: null,
-              });
-            },
-          };
-        },
-      };
+                : null;
+              return { data, error: null };
+            }
+            if (table === "people") {
+              return { data: { full_name: config.onboarding?.display_name_normalized ?? null }, error: null };
+            }
+            return { data: null, error: null };
+          },
+        };
+        return query;
+      }
+      return makeQuery();
     },
     auth: {
       admin: {

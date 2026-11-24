@@ -9,9 +9,9 @@ type CardProps = HTMLAttributes<HTMLElement> & {
 
 const variantStyles: Record<CardVariant, string> = {
   default:
-    "border-[#122B4A]/10 bg-[#FFFCF7] text-[#0B1D36]",
+    "border-slate-200 bg-white text-[#0B1D36]",
   soft:
-    "border-[#122B4A]/8 bg-[#F6F2E9] text-[#0B1D36]",
+    "border-slate-200/80 bg-slate-50 text-[#0B1D36]",
   dark:
     "border-white/10 bg-[#122B4A] text-white",
   highlight:

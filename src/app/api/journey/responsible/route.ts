@@ -3,14 +3,29 @@ import {
   NextResponse,
   type NextRequest,
 } from "next/server";
-import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
+import {
+  resolveCurrentChurchContext,
+  type CurrentChurchContextResult,
+} from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
+export type AssignResponsibleDependencies = {
+  supabaseClient?: {
+    rpc: (
+      name: string,
+      params: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  };
+  contextResult?: CurrentChurchContextResult;
+  revalidate?: (path: string) => void;
+};
+
 type AssignResponsibleBody = {
   personJourneyId?: unknown;
   membershipId?: unknown;
+  responsiblePersonId?: unknown;
 };
 
 type AssignResponsibleDatabaseRow = {
@@ -127,8 +142,9 @@ function getSafeDatabaseError(
   };
 }
 
-export async function POST(
+export async function handleAssignResponsible(
   request: NextRequest,
+  deps: AssignResponsibleDependencies = {},
 ) {
   if (!isSameOrigin(request)) {
     return NextResponse.json(
@@ -189,6 +205,15 @@ export async function POST(
       ? null
       : getText(body.membershipId, 50);
 
+  const responsiblePersonId =
+    body.responsiblePersonId === null ||
+    body.responsiblePersonId === undefined ||
+    body.responsiblePersonId === ""
+      ? null
+      : getText(body.responsiblePersonId, 50);
+
+  const targetSelectionId = membershipId ?? responsiblePersonId;
+
   if (
     !isValidUuid(personJourneyId)
   ) {
@@ -203,8 +228,8 @@ export async function POST(
   }
 
   if (
-    membershipId &&
-    !isValidUuid(membershipId)
+    targetSelectionId &&
+    !isValidUuid(targetSelectionId)
   ) {
     return NextResponse.json(
       {
@@ -217,11 +242,16 @@ export async function POST(
     );
   }
 
-  const supabase =
-    await createServerSupabaseClient();
+  const client = deps.supabaseClient ?? (await createServerSupabaseClient());
+  const supabase = client as Parameters<typeof resolveCurrentChurchContext>[0] & {
+    rpc: (
+      name: string,
+      params: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  };
 
   const contextResult =
-    await resolveCurrentChurchContext(supabase);
+    deps.contextResult ?? (await resolveCurrentChurchContext(supabase));
 
   if (!contextResult.ok) {
     return NextResponse.json(
@@ -244,7 +274,7 @@ export async function POST(
           personJourneyId,
 
         target_membership_id:
-          membershipId,
+          targetSelectionId,
       },
     );
 
@@ -287,15 +317,10 @@ export async function POST(
     );
   }
 
-  revalidatePath(
-    "/central-pastoral",
-  );
-
-  revalidatePath("/pessoas");
-
-  revalidatePath(
-    `/pessoas/${row.person_id}`,
-  );
+  const revalidate = deps.revalidate ?? revalidatePath;
+  revalidate("/central-pastoral");
+  revalidate("/pessoas");
+  revalidate(`/pessoas/${row.person_id}`);
 
   return NextResponse.json(
     {
@@ -325,4 +350,8 @@ export async function POST(
       },
     },
   );
+}
+
+export async function POST(request: NextRequest) {
+  return handleAssignResponsible(request);
 }

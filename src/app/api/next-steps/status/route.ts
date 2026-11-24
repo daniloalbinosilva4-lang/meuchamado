@@ -1,9 +1,23 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
-import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
+import {
+  resolveCurrentChurchContext,
+  type CurrentChurchContextResult,
+} from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+
+export type ChangeStatusDependencies = {
+  supabaseClient?: {
+    rpc: (
+      name: string,
+      params: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  };
+  contextResult?: CurrentChurchContextResult;
+  revalidate?: (path: string) => void;
+};
 
 type ChangeStatusBody = {
   nextStepId?: unknown;
@@ -87,6 +101,8 @@ function getSafeDatabaseError(message: string): {
 
   const knownErrors = [
     "O próximo passo não foi encontrado.",
+    "Próximo passo não encontrado ou acesso negado.",
+    "Jornada não encontrada ou acesso negado.",
     "Situação de destino inválida.",
     "Uma ação concluída ou cancelada não pode ser alterada.",
     "Transição de situação não permitida.",
@@ -123,7 +139,10 @@ function getSafeDatabaseError(message: string): {
   };
 }
 
-export async function POST(request: NextRequest) {
+export async function handleChangeStatus(
+  request: NextRequest,
+  deps: ChangeStatusDependencies = {},
+) {
   if (!isSameOrigin(request)) {
     return NextResponse.json(
       {
@@ -232,10 +251,16 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const supabase = await createServerSupabaseClient();
+  const client = deps.supabaseClient ?? (await createServerSupabaseClient());
+  const supabase = client as Parameters<typeof resolveCurrentChurchContext>[0] & {
+    rpc: (
+      name: string,
+      params: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  };
 
   const contextResult =
-    await resolveCurrentChurchContext(supabase);
+    deps.contextResult ?? (await resolveCurrentChurchContext(supabase));
 
   if (!contextResult.ok) {
     return NextResponse.json(
@@ -314,9 +339,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  revalidatePath("/central-pastoral");
-  revalidatePath("/pessoas");
-  revalidatePath(`/pessoas/${row.person_id}`);
+  const revalidate = deps.revalidate ?? revalidatePath;
+  revalidate("/central-pastoral");
+  revalidate("/pessoas");
+  revalidate(`/pessoas/${row.person_id}`);
 
   return NextResponse.json(
     {
@@ -335,4 +361,8 @@ export async function POST(request: NextRequest) {
       },
     },
   );
+}
+
+export async function POST(request: NextRequest) {
+  return handleChangeStatus(request);
 }

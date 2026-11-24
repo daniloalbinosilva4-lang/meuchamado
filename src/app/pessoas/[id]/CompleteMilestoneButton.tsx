@@ -124,7 +124,7 @@ export function CompleteMilestoneButton({
 
   if (!canManage) {
     return (
-      <div className="rounded-2xl border border-[#122B4A]/10 bg-[#F6F2E9] p-5">
+      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
         <div className="flex items-start gap-3">
           <LockKeyhole className="mt-0.5 h-5 w-5 shrink-0 text-[#9B7C39]" />
 

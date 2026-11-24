@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { AuthenticatedShell } from "@/components/layout/AuthenticatedShell";
 import { AvatarFallback } from "@/components/ui/AvatarFallback";
 import { ChurchSwitcher } from "@/components/auth/ChurchSwitcher";
 import {
@@ -25,6 +26,8 @@ import {
   getEligibleChurches,
 } from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getChurchJourneyMilestones } from "@/lib/journey/church-journey-service";
+import { buildIntegralCareCoverage } from "@/lib/care/integral-coverage";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +62,7 @@ type EventRow = {
   title: string;
   description: string | null;
   occurred_at: string;
+  visibility?: string;
 };
 
 type EventTypeRow = {
@@ -95,12 +99,14 @@ type Mission = {
   origin: "registered" | "suggested";
   initials: string;
   photoUrl: string | null;
+  isUnassignedAction?: boolean;
+  isVisitorWelcome?: boolean;
   dueStatus?: {
-    type: "overdue" | "due_today" | "upcoming" | "no_due";
+    type: "overdue" | "warning_4h" | "due_today" | "upcoming" | "no_due";
     days?: number;
     label?: string;
   };
-  filterCategory?: "overdue" | "unassigned" | "no_action" | "pending";
+  filterCategory?: "overdue" | "warning_4h" | "unassigned" | "no_action" | "pending";
 };
 
 type CentralPastoralPageProps = {
@@ -328,20 +334,34 @@ export default async function CentralPastoralPage({
   }
 
   const { context } = contextResult;
-  const peopleResult = await supabase
-    .from("people")
-    .select(
-      "id, full_name, email_normalized, phone_normalized, situation, created_at, photo_url",
-    )
-    .eq("church_id", context.churchId)
-    .neq("situation", "archived")
-    .order("created_at", {
-      ascending: true,
-    });
+  const churchId = context.churchId;
+
+  const [peopleResult, churchResult, availableChurches] = await Promise.all([
+    supabase
+      .from("people")
+      .select(
+        "id, full_name, email_normalized, phone_normalized, situation, created_at, photo_url",
+      )
+      .eq("church_id", context.churchId)
+      .neq("situation", "archived")
+      .order("created_at", {
+        ascending: true,
+      }),
+
+    churchId
+      ? supabase
+          .from("churches")
+          .select("name")
+          .eq("id", churchId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+
+    getEligibleChurches(supabase, context.authUserId),
+  ]);
 
   if (peopleResult.error) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5">
+      <main className="flex min-h-screen items-center justify-center bg-[#F8FAFC] px-5">
         <Card className="max-w-xl text-center">
           <CircleAlert className="mx-auto h-10 w-10 text-red-600" />
 
@@ -372,18 +392,8 @@ export default async function CentralPastoralPage({
   const pathsToSign = Array.from(new Set(people.map(p => p.photo_url).filter((url): url is string => Boolean(url))));
   const signedUrlsMap = new Map<string, string>();
 
-  if (pathsToSign.length > 0) {
-    const { data: signedUrlsData } = await supabase.storage.from("profile-photos").createSignedUrls(pathsToSign, 3600);
-    if (signedUrlsData) {
-      signedUrlsData.forEach(item => {
-        if (!item.error && item.signedUrl && item.path) {
-           signedUrlsMap.set(item.path, item.signedUrl);
-        }
-      });
-    }
-  }
-
   let journeys: JourneyRow[] = [];
+  let allChurchMilestones: Array<MilestoneRow & { is_archived?: boolean; is_active?: boolean }> = [];
   let milestones: MilestoneRow[] = [];
   let events: EventRow[] = [];
   let eventTypes: EventTypeRow[] = [];
@@ -391,12 +401,17 @@ export default async function CentralPastoralPage({
 
   if (personIds.length > 0) {
     const [
+      signedUrlsResult,
       journeysResult,
       milestonesResult,
       eventsResult,
       eventTypesResult,
       nextStepsResult,
     ] = await Promise.all([
+      pathsToSign.length > 0
+        ? supabase.storage.from("profile-photos").createSignedUrls(pathsToSign, 3600)
+        : Promise.resolve({ data: [] }),
+
       supabase
         .from("person_journeys")
         .select(
@@ -413,20 +428,14 @@ export default async function CentralPastoralPage({
           ascending: false,
         }),
 
-      supabase
-        .from("journey_milestones")
-        .select(
-          "id, display_name, position",
-        )
-        .eq("is_active", true)
-        .order("position", {
-          ascending: true,
-        }),
+      getChurchJourneyMilestones(supabase, context.churchId, { includeArchived: true })
+        .then((data) => ({ data, error: null }))
+        .catch((error) => ({ data: [] as any[], error })),
 
       supabase
         .from("journey_events")
         .select(
-          "id, person_id, event_type_id, title, description, occurred_at",
+          "id, person_id, event_type_id, title, description, occurred_at, visibility",
         )
         .eq("church_id", context.churchId)
         .in("person_id", personIds)
@@ -456,6 +465,14 @@ export default async function CentralPastoralPage({
         }),
     ]);
 
+    if (signedUrlsResult.data) {
+      signedUrlsResult.data.forEach(item => {
+        if (!item.error && item.signedUrl && item.path) {
+          signedUrlsMap.set(item.path, item.signedUrl);
+        }
+      });
+    }
+
     const firstError = [
       journeysResult.error,
       milestonesResult.error,
@@ -466,7 +483,7 @@ export default async function CentralPastoralPage({
 
     if (firstError) {
       return (
-        <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5">
+        <main className="flex min-h-screen items-center justify-center bg-[#F8FAFC] px-5">
           <Card className="max-w-xl text-center">
             <CircleAlert className="mx-auto h-10 w-10 text-red-600" />
 
@@ -489,9 +506,14 @@ export default async function CentralPastoralPage({
 
     journeys = journeysResult.data ?? [];
 
-    milestones = milestonesResult.data ?? [];
+    allChurchMilestones = (milestonesResult.data ?? []) as Array<MilestoneRow & { is_archived?: boolean; is_active?: boolean }>;
 
-    events = eventsResult.data ?? [];
+    milestones = allChurchMilestones.filter((m) => !m.is_archived && m.is_active !== false);
+
+    const canViewConfidentialPastoral = ["owner", "pastor"].includes(context.role);
+    events = (eventsResult.data ?? []).filter(
+      (ev) => canViewConfidentialPastoral || (ev as { visibility?: string }).visibility !== "pastoral",
+    );
 
     eventTypes = eventTypesResult.data ?? [];
 
@@ -500,19 +522,6 @@ export default async function CentralPastoralPage({
 
   let churchName = "Sua igreja";
 
-  const churchId = context.churchId;
-
-  const [churchResult, availableChurches] = await Promise.all([
-    churchId
-      ? supabase
-          .from("churches")
-          .select("name")
-          .eq("id", churchId)
-          .maybeSingle()
-      : Promise.resolve({ data: null }),
-    getEligibleChurches(supabase, context.authUserId),
-  ]);
-
   if (churchResult.data?.name) {
     churchName = churchResult.data.name;
   }
@@ -520,6 +529,45 @@ export default async function CentralPastoralPage({
   const referenceDate = await getReferenceDate();
   const weekStart =
     referenceDate - 7 * 86_400_000;
+
+  // Cobertura de Cuidado Integral P1 (membros >30d sem interação & voluntários sem cuidador/discipulador)
+  const activeMinistryNamesByPersonId = new Map<string, string[]>();
+  const activeCaregiverPersonIds = new Set<string>();
+  if (personIds.length > 0 && ["owner", "administrator", "pastor", "leader"].includes(context.role)) {
+    try {
+      const [mmRes, mNamesRes, cgRes] = await Promise.all([
+        supabase
+          .from("ministry_memberships")
+          .select("person_id, ministry_id")
+          .eq("church_id", context.churchId)
+          .eq("status", "active"),
+        supabase
+          .from("ministries")
+          .select("id, name")
+          .eq("church_id", context.churchId)
+          .eq("is_active", true),
+        supabase
+          .from("person_caregiver_assignments")
+          .select("person_id")
+          .eq("church_id", context.churchId)
+          .eq("status", "active"),
+      ]);
+      const mMap = new Map((mNamesRes.data ?? []).map((m: any) => [m.id, m.name as string]));
+      for (const row of mmRes.data ?? []) {
+        const mName = mMap.get((row as any).ministry_id);
+        if (mName) {
+          const arr = activeMinistryNamesByPersonId.get((row as any).person_id) ?? [];
+          arr.push(mName);
+          activeMinistryNamesByPersonId.set((row as any).person_id, arr);
+        }
+      }
+      for (const cg of cgRes.data ?? []) {
+        activeCaregiverPersonIds.add((cg as any).person_id);
+      }
+    } catch {
+      // Tabelas opcionais de cuidados/ministérios não bloqueiam a Central Pastoral
+    }
+  }
 
   const peopleById = new Map(
     people.map((person) => [
@@ -584,7 +632,7 @@ export default async function CentralPastoralPage({
   );
 
   const milestoneById = new Map(
-    milestones.map((milestone) => [
+    allChurchMilestones.map((milestone) => [
       milestone.id,
       milestone.display_name,
     ]),
@@ -918,22 +966,39 @@ export default async function CentralPastoralPage({
         if (step.due_at) {
           const due = new Date(step.due_at);
           const now = new Date();
+          const diffMs = due.getTime() - now.getTime();
+          const fourHoursMs = 4 * 60 * 60 * 1000;
           const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
           const todayEnd = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000 - 1);
 
-          if (due < todayStart) {
-            const diffMs = todayStart.getTime() - new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime();
-            const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-            dueStatus = { type: "overdue", days, label: `Atrasada há ${days} dia${days === 1 ? '' : 's'}` };
+          if (diffMs < 0) {
+            const absHours = Math.max(1, Math.floor(Math.abs(diffMs) / (1000 * 60 * 60)));
+            const days = Math.floor(absHours / 24);
+            dueStatus = {
+              type: "overdue",
+              days,
+              label: days >= 1 ? `Vencida há ${days} dia${days === 1 ? "" : "s"}` : `Vencida há ${absHours}h`,
+            };
             filterCategory = "overdue";
-          } else if (due >= todayStart && due <= todayEnd) {
+          } else if (diffMs <= fourHoursMs) {
+            const hoursLeft = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60)));
+            const minsLeft = Math.max(1, Math.ceil((diffMs % (1000 * 60 * 60)) / (1000 * 60)));
+            dueStatus = {
+              type: "warning_4h",
+              days: 0,
+              label: hoursLeft > 0 ? `Atenção (${hoursLeft}h)` : `Atenção (${minsLeft}min)`,
+            };
+            filterCategory = "warning_4h";
+          } else if (due <= todayEnd) {
             dueStatus = { type: "due_today", days: 0, label: "Vence hoje" };
           } else {
-            const diffMs = new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime() - todayStart.getTime();
-            const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+            const diffDaysMs = new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime() - todayStart.getTime();
+            const days = Math.floor(diffDaysMs / (1000 * 60 * 60 * 24));
             dueStatus = { type: "upcoming", days, label: `Vence em ${days} dia${days === 1 ? '' : 's'}` };
           }
         }
+
+        const isVisitorWelcome = step.title === "Primeiro Contato com Visitante";
 
         return {
           title: step.title,
@@ -960,11 +1025,13 @@ export default async function CentralPastoralPage({
                   step.responsible_person_id,
                 )?.full_name ??
                 "Responsável não localizado"
-              : "A definir",
+              : "Sem responsável",
 
           origin: "registered",
           initials: getInitials(person?.full_name || step.title),
           photoUrl: person?.photo_url ? (signedUrlsMap.get(person.photo_url) || null) : null,
+          isUnassignedAction: !step.responsible_person_id,
+          isVisitorWelcome,
           dueStatus,
           filterCategory,
         };
@@ -1049,7 +1116,8 @@ export default async function CentralPastoralPage({
   ];
 
   const typeWeight: Record<string, number> = {
-    overdue: 4,
+    overdue: 5,
+    warning_4h: 4,
     due_today: 3,
     upcoming: 2,
     no_due: 1,
@@ -1071,7 +1139,11 @@ export default async function CentralPastoralPage({
   });
 
   if (selectedFilter !== "all") {
-    allMissions = allMissions.filter(m => m.filterCategory === selectedFilter);
+    allMissions = allMissions.filter((m) =>
+      selectedFilter === "unassigned"
+        ? m.filterCategory === "unassigned" || Boolean(m.isUnassignedAction)
+        : m.filterCategory === selectedFilter,
+    );
   }
 
   const totalMissionsCount = allMissions.length;
@@ -1179,19 +1251,50 @@ export default async function CentralPastoralPage({
     context.displayName ??
     "Líder";
 
+  const latestEventByPersonId = new Map<string, string>();
+  for (const ev of events) {
+    if (!latestEventByPersonId.has(ev.person_id)) {
+      latestEventByPersonId.set(ev.person_id, ev.occurred_at);
+    }
+  }
+  const responsiblePersonByPersonId = new Map<string, string | null>();
+  for (const j of journeys) {
+    if (!responsiblePersonByPersonId.has(j.person_id)) {
+      responsiblePersonByPersonId.set(j.person_id, j.responsible_person_id);
+    }
+  }
+  const openNextStepPersonIds = new Set(nextSteps.map((s) => s.person_id));
+
+  const integralCareSummary = buildIntegralCareCoverage({
+    referenceDate: new Date(referenceDate),
+    people,
+    latestEventByPersonId,
+    activeMinistryNamesByPersonId,
+    activeCaregiverPersonIds,
+    responsiblePersonByPersonId,
+    openNextStepPersonIds,
+  });
+
   return (
-    <main className="min-h-screen bg-[#F6F2E9] text-[#122B4A]">
-      <header className="border-b border-[#122B4A]/10 bg-[#FFFCF7]">
-        <div className="mx-auto flex min-h-20 max-w-7xl items-center justify-between gap-5 px-4 sm:px-6 lg:px-8">
+    <AuthenticatedShell
+      role={context.role}
+      churchName={churchName}
+      currentChurchId={context.churchId}
+      availableChurches={availableChurches}
+      userName={displayName}
+    >
+      <main className="min-h-screen bg-[#F8FAFC] text-[#122B4A]">
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-md">
+        <div className="flex min-h-20 w-full items-center justify-between gap-5 px-4 lg:px-6">
           <div>
             <Link
-              href="/"
-              className="text-sm font-bold text-[#122B4A]/55 transition-colors hover:text-[#122B4A]"
+              href="/painel"
+              className="text-xs font-bold uppercase tracking-wider text-slate-500 transition-colors hover:text-[#0B1D36]"
             >
-              Meu Chamado
+              Painel Principal
             </Link>
 
-            <h1 className="mt-1 text-xl font-black text-[#0B1D36]">
+            <h1 className="mt-0.5 text-xl font-black text-[#0B1D36] sm:text-2xl">
               Central Pastoral
             </h1>
           </div>
@@ -1200,10 +1303,20 @@ export default async function CentralPastoralPage({
             {["owner", "administrator", "pastor"].includes(
               context.role,
             ) && (
-              <Button href="/ministerios" variant="outline" className="px-3 sm:px-4" aria-label="Ministérios">
-                <LayoutGrid className="h-5 w-5 sm:mr-2 sm:h-4 sm:w-4" />
-                <span className="hidden sm:inline">Ministérios</span>
-              </Button>
+              <>
+                <Button href="/visitantes" variant="outline" className="px-3 sm:px-4" aria-label="Visitantes">
+                  <UserRoundCheck className="h-5 w-5 sm:mr-2 sm:h-4 sm:w-4" />
+                  <span className="hidden sm:inline">Visitantes</span>
+                </Button>
+                <Button href="/cuidados" variant="outline" className="px-3 sm:px-4" aria-label="Cuidadores">
+                  <HeartHandshake className="h-5 w-5 sm:mr-2 sm:h-4 sm:w-4" />
+                  <span className="hidden sm:inline">Cuidadores</span>
+                </Button>
+                <Button href="/ministerios" variant="outline" className="px-3 sm:px-4" aria-label="Ministérios">
+                  <LayoutGrid className="h-5 w-5 sm:mr-2 sm:h-4 sm:w-4" />
+                  <span className="hidden sm:inline">Ministérios</span>
+                </Button>
+              </>
             )}
 
             <Button href="/pessoas" className="px-3 sm:px-4">
@@ -1215,8 +1328,8 @@ export default async function CentralPastoralPage({
         </div>
       </header>
 
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        <section className="rounded-2xl border border-[#C4A35A]/25 bg-[#C4A35A]/10 px-5 py-4">
+      <div className="w-full px-4 py-6 lg:px-6">
+        <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
           <div className="flex items-start gap-3">
             <CircleCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
 
@@ -1262,8 +1375,8 @@ export default async function CentralPastoralPage({
                 href="/central-pastoral"
                 className={`rounded-full border px-4 py-2 text-sm font-extrabold transition ${
                   selectedScope === "all"
-                    ? "border-[#122B4A] bg-[#122B4A] text-white"
-                    : "border-[#122B4A]/15 bg-[#FFFCF7] text-[#122B4A]/65 hover:border-[#C4A35A]"
+                    ? "border-[#0B1D36] bg-[#0B1D36] text-white"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-[#C4A35A]"
                 }`}
               >
                 Todas ({identityGroups.length})
@@ -1273,8 +1386,8 @@ export default async function CentralPastoralPage({
                 href="/central-pastoral?scope=mine"
                 className={`rounded-full border px-4 py-2 text-sm font-extrabold transition ${
                   selectedScope === "mine"
-                    ? "border-[#122B4A] bg-[#122B4A] text-white"
-                    : "border-[#122B4A]/15 bg-[#FFFCF7] text-[#122B4A]/65 hover:border-[#C4A35A]"
+                    ? "border-[#0B1D36] bg-[#0B1D36] text-white"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-[#C4A35A]"
                 }`}
               >
                 Meus acompanhamentos (
@@ -1285,8 +1398,8 @@ export default async function CentralPastoralPage({
                 href="/central-pastoral?scope=unassigned"
                 className={`rounded-full border px-4 py-2 text-sm font-extrabold transition ${
                   selectedScope === "unassigned"
-                    ? "border-[#122B4A] bg-[#122B4A] text-white"
-                    : "border-[#122B4A]/15 bg-[#FFFCF7] text-[#122B4A]/65 hover:border-[#C4A35A]"
+                    ? "border-[#0B1D36] bg-[#0B1D36] text-white"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-[#C4A35A]"
                 }`}
               >
                 Sem responsável (
@@ -1295,8 +1408,8 @@ export default async function CentralPastoralPage({
             </div>
           </div>
 
-          <div className="rounded-[20px] border border-[#122B4A]/10 bg-[#FFFCF7] px-6 py-5">
-            <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#122B4A]/45">
+          <div className="rounded-2xl border border-slate-200 bg-white px-6 py-5 shadow-xs">
+            <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-slate-500">
               Cobertura da Jornada
             </p>
 
@@ -1309,12 +1422,19 @@ export default async function CentralPastoralPage({
                 {coverageScore}%
               </span>
 
-              <span className="mb-1 rounded-full bg-[#F6F2E9] px-3 py-1 text-xs font-extrabold text-[#122B4A]/65">
+              <span className="mb-1 rounded-full bg-slate-100 px-3 py-1 text-xs font-extrabold text-slate-700">
                 {coverageLabel}
               </span>
             </div>
 
-            <p className="mt-3 max-w-[240px] text-xs leading-5 text-[#122B4A]/50">
+            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-emerald-600 transition-all duration-500"
+                style={{ width: `${Math.min(100, Math.max(0, coverageScore))}%` }}
+              />
+            </div>
+
+            <p className="mt-3 max-w-[260px] text-xs leading-5 text-slate-500">
               Indicador operacional baseado em jornada,
               eventos e próximos passos. Não representa
               maturidade espiritual.
@@ -1416,12 +1536,67 @@ export default async function CentralPastoralPage({
 
             <div className="mt-4 flex flex-wrap gap-2">
               <Button href={`?scope=${selectedScope}&filter=all&expanded=${isExpanded}`} variant={selectedFilter === "all" ? "primary" : "outline"} size="sm">Todas</Button>
-              <Button href={`?scope=${selectedScope}&filter=overdue&expanded=${isExpanded}`} variant={selectedFilter === "overdue" ? "primary" : "outline"} size="sm">Atrasadas</Button>
+              <Button href={`?scope=${selectedScope}&filter=overdue&expanded=${isExpanded}`} variant={selectedFilter === "overdue" ? "primary" : "outline"} size="sm">Vencidas / Atrasadas</Button>
+              <Button href={`?scope=${selectedScope}&filter=warning_4h&expanded=${isExpanded}`} variant={selectedFilter === "warning_4h" ? "primary" : "outline"} size="sm">Atenção (&lt;4h)</Button>
               <Button href={`?scope=${selectedScope}&filter=unassigned&expanded=${isExpanded}`} variant={selectedFilter === "unassigned" ? "primary" : "outline"} size="sm">Sem responsável</Button>
               <Button href={`?scope=${selectedScope}&filter=no_action&expanded=${isExpanded}`} variant={selectedFilter === "no_action" ? "primary" : "outline"} size="sm">Sem próxima ação</Button>
+              <Button href={`?scope=${selectedScope}&filter=care_coverage&expanded=${isExpanded}`} variant={selectedFilter === "care_coverage" ? "primary" : "outline"} size="sm">
+                Cobertura P1 ({integralCareSummary.items.length})
+              </Button>
             </div>
 
-            {missions.length > 0 ? (
+            {selectedFilter === "care_coverage" ? (
+              <div className="mt-6 space-y-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Membros &gt;30d sem registro
+                    </p>
+                    <p className="mt-1 text-2xl font-black text-[#0B1D36]">
+                      {integralCareSummary.membersWithoutRecentInteractionCount}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Sinal operacional para contato gentil de cuidado
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                      Voluntários sem cuidador/discipulador
+                    </p>
+                    <p className="mt-1 text-2xl font-black text-amber-950">
+                      {integralCareSummary.volunteersWithoutCareCount}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-amber-800/80">
+                      Acompanhamento de cuidado (sem pontuação espiritual)
+                    </p>
+                  </div>
+                </div>
+                {integralCareSummary.items.length === 0 ? (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-sm font-bold text-[#0B1D36]">
+                    Todos os membros e voluntários possuem acompanhamento recente ou designado.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-200">
+                    {integralCareSummary.items.slice(0, isExpanded ? 50 : 8).map((item) => (
+                      <div key={`${item.personId}-${item.kind}`} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-black text-sm text-[#0B1D36]">{item.fullName}</span>
+                            <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-bold text-[#122B4A]">
+                              {item.label}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600 mt-1">{item.detail}</p>
+                        </div>
+                        <Button href={item.href} variant="outline" size="sm">
+                          Abrir Perfil
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : missions.length > 0 ? (
               <>
                 <div className="mt-6 divide-y divide-[#122B4A]/10">
                   {missions.map((mission) => (
@@ -1446,8 +1621,18 @@ export default async function CentralPastoralPage({
                             {mission.priority}
                           </span>
                           {mission.dueStatus?.type === "overdue" && (
-                            <span className="rounded-full bg-red-100 px-2.5 py-1 text-xs font-bold text-red-700 border border-red-200">
+                            <span className="rounded-full bg-red-600 px-2.5 py-1 text-xs font-black text-white">
                               🔴 {mission.dueStatus.label}
+                            </span>
+                          )}
+                          {mission.dueStatus?.type === "warning_4h" && (
+                            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900 border border-amber-300">
+                              🟠 {mission.dueStatus.label}
+                            </span>
+                          )}
+                          {mission.isUnassignedAction && (
+                            <span className="rounded-full bg-orange-100 px-2.5 py-1 text-xs font-bold text-orange-900 border border-orange-300">
+                              Sem responsável
                             </span>
                           )}
                           {mission.dueStatus?.type === "due_today" && (
@@ -1489,13 +1674,24 @@ export default async function CentralPastoralPage({
                     </div>
                     </div>
 
-                    <Button
-                      href={mission.href}
-                      variant="outline"
-                      size="sm"
-                    >
-                      Abrir pessoa
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {mission.isVisitorWelcome && (
+                        <Button
+                          href="/visitantes"
+                          variant="primary"
+                          size="sm"
+                        >
+                          Acolher visitante
+                        </Button>
+                      )}
+                      <Button
+                        href={mission.href}
+                        variant="outline"
+                        size="sm"
+                      >
+                        Abrir pessoa
+                      </Button>
+                    </div>
                   </article>
                 ))}
               </div>
@@ -1508,7 +1704,7 @@ export default async function CentralPastoralPage({
               )}
               </>
             ) : (
-              <div className="mt-6 rounded-2xl bg-[#F6F2E9] p-6 text-center">
+              <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center">
                 <CircleCheck className="mx-auto h-8 w-8 text-emerald-600" />
 
                 <p className="mt-3 font-black text-[#0B1D36]">
@@ -1608,7 +1804,7 @@ export default async function CentralPastoralPage({
                 )}
               </div>
             ) : (
-              <div className="mt-7 rounded-2xl bg-[#F6F2E9] p-6 text-center">
+              <div className="mt-7 rounded-2xl bg-slate-50 border border-slate-200 p-6 text-center">
                 <p className="font-black text-[#0B1D36]">
                   Nenhuma jornada disponível
                 </p>
@@ -1630,7 +1826,7 @@ export default async function CentralPastoralPage({
                 {recentEvents.map((event) => (
                   <article
                     key={event.id}
-                    className="flex gap-4 rounded-2xl border border-[#122B4A]/10 bg-[#F6F2E9] p-4"
+                    className="flex gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4"
                   >
                     <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[#122B4A] text-center text-[10px] font-black text-white">
                       {event.date}
@@ -1653,7 +1849,7 @@ export default async function CentralPastoralPage({
                 ))}
               </div>
             ) : (
-              <div className="mt-6 rounded-2xl bg-[#F6F2E9] p-6 text-center">
+              <div className="mt-6 rounded-2xl bg-slate-50 border border-slate-200 p-6 text-center">
                 <p className="font-black text-[#0B1D36]">
                   Nenhum acontecimento registrado
                 </p>
@@ -1684,7 +1880,7 @@ export default async function CentralPastoralPage({
               </div>
 
               <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-2xl bg-[#FFFCF7] px-5 py-4 text-center">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 text-center">
                   <p className="text-2xl font-black text-[#0B1D36]">
                     {newPeopleThisWeek}
                   </p>
@@ -1694,7 +1890,7 @@ export default async function CentralPastoralPage({
                   </p>
                 </div>
 
-                <div className="rounded-2xl bg-[#FFFCF7] px-5 py-4 text-center">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 text-center">
                   <p className="text-2xl font-black text-[#0B1D36]">
                     {testsThisWeek}
                   </p>
@@ -1704,7 +1900,7 @@ export default async function CentralPastoralPage({
                   </p>
                 </div>
 
-                <div className="rounded-2xl bg-[#FFFCF7] px-5 py-4 text-center">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 text-center">
                   <p className="text-2xl font-black text-[#0B1D36]">
                     {eventsThisWeek}
                   </p>
@@ -1719,5 +1915,6 @@ export default async function CentralPastoralPage({
         </section>
       </div>
     </main>
+    </AuthenticatedShell>
   );
 }

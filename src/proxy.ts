@@ -5,6 +5,12 @@ import {
   getActiveChurchCookieOptions,
 } from "@/lib/auth/active-church-cookie";
 import { selectCurrentMembership } from "@/lib/auth/current-church-context-selection";
+import {
+  isPreviewBarrierEnabled,
+  isRequestAuthorized,
+  sanitizeNextRedirect,
+} from "@/lib/auth/preview-barrier";
+import { isStagingEnvironment } from "@/lib/env";
 
 const protectedRoutePrefixes = [
   "/admin",
@@ -115,6 +121,29 @@ function copyResponseCookies(
   });
 }
 
+function applyEnvironmentRobotsHeader(response: NextResponse): NextResponse {
+  const isDedicatedStaging =
+    process.env.NEXT_PUBLIC_ENVIRONMENT === "staging" ||
+    process.env.IS_STAGING_PROJECT === "true" ||
+    isStagingEnvironment();
+
+  // Salvaguarda absoluta de Produção: em produção oficial (não-staging), NUNCA injeta noindex/nofollow
+  if (process.env.VERCEL_ENV === "production" && !isDedicatedStaging) {
+    return response;
+  }
+
+  // Em qualquer ambiente de homologação/staging/preview:
+  if (
+    isDedicatedStaging ||
+    process.env.VERCEL_ENV === "preview" ||
+    isPreviewBarrierEnabled()
+  ) {
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  }
+
+  return response;
+}
+
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
@@ -132,6 +161,71 @@ export async function proxy(request: NextRequest) {
     canonicalUrl.hostname = CANONICAL_PRODUCTION_HOST;
 
     return NextResponse.redirect(canonicalUrl, 308);
+  }
+
+  // 1. Barreira de Proteção de Homologação (Preview Barrier)
+  if (isPreviewBarrierEnabled()) {
+    const isExempt =
+      pathname === "/preview-access" ||
+      pathname === "/api/preview-barrier" ||
+      pathname.startsWith("/icon") ||
+      pathname.startsWith("/apple-icon") ||
+      pathname.startsWith("/_next/") ||
+      pathname.startsWith("/brand/") ||
+      pathname.startsWith("/favicon") ||
+      pathname.endsWith(".png") ||
+      pathname.endsWith(".svg") ||
+      pathname.endsWith(".ico") ||
+      pathname.endsWith(".woff2") ||
+      pathname.endsWith(".css") ||
+      pathname.endsWith(".js") ||
+      pathname.endsWith(".webmanifest") ||
+      pathname === "/manifest.json" ||
+      pathname === "/robots.txt";
+
+    if (!isExempt) {
+      const configuredPassword = (process.env.PREVIEW_ACCESS_PASSWORD || "").trim();
+      const configuredSecret = (process.env.PREVIEW_BARRIER_SECRET || "").trim();
+      const isAuth = await isRequestAuthorized(request, configuredPassword, configuredSecret);
+
+      if (!isAuth) {
+        if (pathname.startsWith("/api/")) {
+          return NextResponse.json(
+            {
+              error: "preview_barrier_required",
+              message:
+                "Acesso restrito ao ambiente de homologação. Autentique-se em /preview-access.",
+            },
+            {
+              status: 401,
+              headers: { "X-Robots-Tag": "noindex, nofollow" },
+            },
+          );
+        }
+
+        const safeTarget = sanitizeNextRedirect(`${pathname}${request.nextUrl.search}`);
+        const accessUrl = request.nextUrl.clone();
+        accessUrl.pathname = "/preview-access";
+        accessUrl.search = `?next=${encodeURIComponent(safeTarget)}`;
+
+        const redirectResponse = NextResponse.redirect(accessUrl);
+        redirectResponse.headers.set("X-Robots-Tag", "noindex, nofollow");
+        return redirectResponse;
+      }
+    }
+  }
+
+  // Se a rota não for gerenciada pelo controle de sessão do Supabase, libera diretamente
+  const isAuthManagedRoute =
+    passwordRecoveryRoutes.has(pathname) ||
+    isInviteEntryRoute ||
+    isProtectedRoute(pathname) ||
+    pathname === "/entrar" ||
+    pathname === "/acesso-negado";
+
+  if (!isAuthManagedRoute) {
+    const response = NextResponse.next();
+    return applyEnvironmentRobotsHeader(response);
   }
 
   let supabaseResponse = NextResponse.next({
@@ -217,10 +311,10 @@ export async function proxy(request: NextRequest) {
 
       copyResponseCookies(supabaseResponse, redirectResponse);
 
-      return redirectResponse;
+      return applyEnvironmentRobotsHeader(redirectResponse);
     }
 
-    return supabaseResponse;
+    return applyEnvironmentRobotsHeader(supabaseResponse);
   }
 
   const [
@@ -257,6 +351,14 @@ export async function proxy(request: NextRequest) {
     profile?.status === "active" &&
     membershipSelection.ok;
 
+  if (hasPlatformAccess && !preferredChurchId && membershipSelection.ok) {
+    supabaseResponse.cookies.set(
+      ACTIVE_CHURCH_COOKIE,
+      membershipSelection.membership.church_id,
+      getActiveChurchCookieOptions(),
+    );
+  }
+
   if (pathname === "/entrar") {
     const rawRedirectTo = request.nextUrl.searchParams.get("redirectTo");
     const safeInviteRedirect = getSafeInternalInviteRedirect(rawRedirectTo);
@@ -285,7 +387,7 @@ export async function proxy(request: NextRequest) {
 
     copyResponseCookies(supabaseResponse, redirectResponse);
 
-    return redirectResponse;
+    return applyEnvironmentRobotsHeader(redirectResponse);
   }
 
   if (pathname === "/acesso-negado") {
@@ -299,10 +401,10 @@ export async function proxy(request: NextRequest) {
 
       copyResponseCookies(supabaseResponse, redirectResponse);
 
-      return redirectResponse;
+      return applyEnvironmentRobotsHeader(redirectResponse);
     }
 
-    return supabaseResponse;
+    return applyEnvironmentRobotsHeader(supabaseResponse);
   }
 
   if (isProtectedRoute(pathname) && !hasPlatformAccess) {
@@ -315,14 +417,19 @@ export async function proxy(request: NextRequest) {
 
     copyResponseCookies(supabaseResponse, redirectResponse);
 
-    return redirectResponse;
+    return applyEnvironmentRobotsHeader(redirectResponse);
   }
 
-  return supabaseResponse;
+  return applyEnvironmentRobotsHeader(supabaseResponse);
 }
 
 export const config = {
   matcher: [
+    /*
+     * Intercepta todas as requisições de páginas e rotas /api/* na Vercel Preview,
+     * excluindo apenas recursos estáticos e metadados.
+     */
+    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt).*)",
     "/entrar",
     "/acesso-negado",
     "/recuperar-senha",

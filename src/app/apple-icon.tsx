@@ -28,6 +28,9 @@ export default function AppleIcon() {
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >
+          {/* Halo iluminado suave no horizonte */}
+          <circle cx="32" cy="36" r="16" fill="#D4AF37" fillOpacity="0.1" />
+
           {/* Horizonte/Montanha Suave (Pico invertido / Vale no centro em y=38) */}
           <path 
             d="M 0 42 Q 32 34 64 42 L 64 64 L 0 64 Z" 
@@ -38,16 +41,17 @@ export default function AppleIcon() {
           <path
             d="M 16 31 A 18 18 0 0 1 48 31"
             stroke="#D4AF37"
-            strokeWidth="2"
+            strokeWidth="2.2"
             strokeLinecap="round"
           />
 
-          {/* Ponto de Luz no Horizonte (Discreto) */}
-          <circle cx="32" cy="37" r="1.5" fill="#D4AF37" />
+          {/* Ponto de Luz no Horizonte */}
+          <circle cx="32" cy="36.5" r="5.5" fill="#D4AF37" fillOpacity="0.22" />
+          <circle cx="32" cy="36.5" r="3" fill="#D4AF37" />
 
           {/* Caminho Dourado Sinuoso (Afunila graciosamente, sem triângulo massivo) */}
           <path
-            d="M 32 38 C 38 46 32 54 36 64 L 28 64 C 26 54 34 46 32 38 Z"
+            d="M 32 39 C 39 46.5 31.5 54 37 64 L 27 64 C 24.5 54 34 46.5 32 39 Z"
             fill="#D4AF37"
           />
         </svg>

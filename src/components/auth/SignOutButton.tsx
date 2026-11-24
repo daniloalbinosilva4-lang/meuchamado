@@ -7,10 +7,12 @@ import { createBrowserSupabaseClient } from "@/lib/supabase/browser";
 
 type SignOutButtonProps = {
   mode?: "floating" | "inline";
+  variant?: "light" | "dark";
+  compact?: boolean;
   className?: string;
 };
 
-const platformRoutes = ["/central-pastoral", "/pessoas"];
+const platformRoutes: string[] = [];
 
 function isPlatformRoute(pathname: string): boolean {
   return platformRoutes.some(
@@ -20,6 +22,8 @@ function isPlatformRoute(pathname: string): boolean {
 
 export function SignOutButton({
   mode = "inline",
+  variant = "light",
+  compact = false,
   className = "",
 }: SignOutButtonProps) {
   const pathname = usePathname();
@@ -68,23 +72,30 @@ export function SignOutButton({
       ? "fixed bottom-5 right-5 z-[70] shadow-[0_15px_40px_rgba(11,29,54,0.20)]"
       : "w-full";
 
+  const buttonColors =
+    variant === "dark"
+      ? "border-white/15 bg-white/5 text-white hover:border-white/30 hover:bg-white/10"
+      : "border-[#122B4A]/15 bg-[#FFFCF7] text-[#122B4A] hover:border-[#122B4A]/30 hover:bg-white";
+
   return (
     <div className={`${modeStyles} ${className}`}>
       <button
         type="button"
         onClick={handleSignOut}
         disabled={isLeaving}
-        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#122B4A]/15 bg-[#FFFCF7] px-5 py-2.5 text-sm font-extrabold text-[#122B4A] transition hover:-translate-y-0.5 hover:border-[#122B4A]/30 hover:bg-white disabled:pointer-events-none disabled:opacity-60"
+        className={`inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border ${
+          compact ? "px-2.5 py-2" : "px-4 py-2"
+        } text-sm font-extrabold transition hover:-translate-y-0.5 disabled:pointer-events-none disabled:opacity-60 ${buttonColors}`}
       >
         {isLeaving ? (
           <>
             <LoaderCircle className="h-4 w-4 animate-spin" />
-            Saindo...
+            {!compact && "Saindo..."}
           </>
         ) : (
           <>
             <LogOut className="h-4 w-4" />
-            Sair
+            {!compact && "Sair"}
           </>
         )}
       </button>

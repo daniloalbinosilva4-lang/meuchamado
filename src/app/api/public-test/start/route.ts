@@ -22,6 +22,7 @@ type StartTestBody = {
   email?: unknown;
   church?: unknown;
   city?: unknown;
+  churchId?: unknown;
 };
 
 type StartTestDatabaseRow = {
@@ -284,8 +285,47 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const churchId =
-    process.env.PUBLIC_TEST_CHURCH_ID;
+  let body: StartTestBody;
+
+  try {
+    body = (await request.json()) as StartTestBody;
+  } catch {
+    return NextResponse.json(
+      {
+        message: "Dados inválidos.",
+      },
+      {
+        status: 400,
+      },
+    );
+  }
+
+  const rawEnvChurchId = (process.env.PUBLIC_TEST_CHURCH_ID || "").trim();
+
+  // O endpoint público não deve confiar em churchId enviado pelo navegador.
+  // Bloqueio de churchId arbitrário enviado pelo cliente:
+  if (
+    body.churchId !== undefined &&
+    body.churchId !== null &&
+    body.churchId !== ""
+  ) {
+    if (
+      typeof body.churchId !== "string" ||
+      body.churchId.trim() !== rawEnvChurchId
+    ) {
+      return NextResponse.json(
+        {
+          message: "Identificador de igreja não autorizado.",
+        },
+        {
+          status: 400,
+        },
+      );
+    }
+  }
+
+  // Utilizar exclusivamente PUBLIC_TEST_CHURCH_ID configurado no servidor
+  const churchId = rawEnvChurchId;
 
   if (!churchId || !isValidUuid(churchId)) {
     console.error(
@@ -299,21 +339,6 @@ export async function POST(request: NextRequest) {
       },
       {
         status: 503,
-      },
-    );
-  }
-
-  let body: StartTestBody;
-
-  try {
-    body = (await request.json()) as StartTestBody;
-  } catch {
-    return NextResponse.json(
-      {
-        message: "Dados inválidos.",
-      },
-      {
-        status: 400,
       },
     );
   }

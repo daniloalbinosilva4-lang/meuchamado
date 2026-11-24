@@ -2,9 +2,24 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
+import { resolveCurrentChurchContext, type CurrentChurchContextResult } from "@/lib/auth/require-current-church-context";
 
-export async function createMinistry(formData: FormData) {
+export type MinistryActionDependencies = {
+  supabaseClient?: unknown;
+  contextResult?: CurrentChurchContextResult;
+  revalidate?: (path: string) => void;
+};
+
+interface SupabaseQueryFilter {
+  eq: (col: string, val: unknown) => SupabaseQueryFilter;
+  insert: (payload: Record<string, unknown>) => Promise<{ error: { code?: string; message: string } | null }>;
+}
+
+interface GenericSupabaseClient {
+  from: (table: string) => SupabaseQueryFilter;
+}
+
+export async function createMinistry(formData: FormData, deps?: MinistryActionDependencies) {
   const nameInput = formData.get("name");
   const descriptionInput = formData.get("description");
 
@@ -28,8 +43,8 @@ export async function createMinistry(formData: FormData) {
     }
   }
 
-  const supabase = await createServerSupabaseClient();
-  const contextResult = await resolveCurrentChurchContext(supabase);
+  const supabase = (deps?.supabaseClient ?? (await createServerSupabaseClient())) as GenericSupabaseClient;
+  const contextResult = deps?.contextResult ?? (await resolveCurrentChurchContext(supabase as never));
 
   if (!contextResult.ok) {
     return { error: contextResult.reason === "unauthenticated" ? "Sessão expirada. Faça login novamente." : "Acesso negado à igreja atual." };
@@ -62,6 +77,14 @@ export async function createMinistry(formData: FormData) {
     return { error: "Não foi possível criar o ministério. Ocorreu um erro interno." };
   }
 
-  revalidatePath("/ministerios");
+  if (deps?.revalidate) {
+    deps.revalidate("/ministerios");
+  } else {
+    try {
+      revalidatePath("/ministerios");
+    } catch {
+      // Ignorado em testes unitários fora de runtime Next.js
+    }
+  }
   return { success: true };
 }

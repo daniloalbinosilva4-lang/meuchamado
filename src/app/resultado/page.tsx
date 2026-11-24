@@ -536,27 +536,27 @@ export default function Resultado() {
 
   if (!storageChecked) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <p className="text-slate-500">Buscando resultados...</p>
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F2E8]">
+        <p className="font-semibold text-[#0B1B32]/75">Buscando resultados...</p>
       </div>
     );
   }
 
   if (!results || !calculatedData) {
     return (
-      <div className="flex min-h-screen flex-col bg-slate-50">
-        <header className="border-b border-slate-200 bg-white/90 backdrop-blur">
+      <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#F7F2E8] text-[#0B1B32]">
+        <header className="border-b border-[#0B1B32]/10 bg-[#F7F2E8]/95 backdrop-blur">
           <div className="mx-auto flex w-full max-w-6xl items-center px-4 py-4">
             <Link href="/" className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-amber-400">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0B1B32] text-[#C89B3C]">
                 <Flame className="h-5 w-5" />
               </div>
               <div>
-                <span className="block text-lg font-extrabold tracking-tight text-slate-900">
+                <span className="block text-lg font-extrabold tracking-tight text-[#0B1B32]">
                   Meu Chamado
                 </span>
-                <span className="block text-[10px] uppercase tracking-[0.2em] text-slate-400">
-                  Descubra Â· Desenvolva Â· Sirva
+                <span className="block text-[10px] uppercase tracking-[0.2em] text-[#0B1B32]/55">
+                  Descubra · Desenvolva · Sirva
                 </span>
               </div>
             </Link>
@@ -564,25 +564,25 @@ export default function Resultado() {
         </header>
 
         <main className="flex flex-1 items-center justify-center px-4 py-12 sm:py-20">
-          <section className="w-full max-w-xl rounded-3xl border border-slate-200 bg-white p-7 text-center shadow-sm sm:p-10">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
+          <section className="w-full max-w-xl rounded-3xl border border-[#0B1B32]/12 bg-[#FFFCF7] p-7 text-center shadow-sm sm:p-10">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#C89B3C]/18 text-[#8B6A24]">
               <Compass className="h-7 w-7" />
             </div>
 
-            <span className="mt-6 block text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-600">
+            <span className="mt-6 block text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#8B6A24]">
               Resultado individual
             </span>
-            <h1 className="mt-2 text-3xl font-black text-slate-900">
-              Resultado nÃ£o encontrado
+            <h1 className="mt-2 text-3xl font-black text-[#0B1B32]">
+              Resultado não encontrado
             </h1>
-            <p className="mx-auto mt-4 max-w-md leading-relaxed text-slate-600">
-              NÃ£o existe um resultado disponÃ­vel neste navegador. FaÃ§a o teste
-              para gerar seu relatÃ³rio de dons espirituais.
+            <p className="mx-auto mt-4 max-w-md leading-relaxed text-[#0B1B32]/75">
+              Não existe um resultado disponível neste navegador. Faça o teste
+              para gerar seu relatório de dons espirituais.
             </p>
 
             <Link
               href="/cadastro"
-              className="mt-7 inline-flex min-h-12 items-center justify-center rounded-xl bg-slate-900 px-6 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-slate-800"
+              className="mt-7 inline-flex min-h-12 items-center justify-center rounded-xl bg-[#0B1B32] px-6 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#13294B]"
             >
               Fazer o teste
             </Link>
@@ -639,10 +639,10 @@ export default function Resultado() {
   const resultDate = completedAt ?? participant?.created_at;
   const participantDate = resultDate
     ? new Date(resultDate).toLocaleDateString("pt-BR")
-    : "NÃ£o informada";
+    : "Não informada";
 
   return (
-    <div className="flex-1 flex flex-col bg-slate-50">
+    <div className="flex-1 flex flex-col overflow-x-hidden bg-[#F7F2E8] text-[#0B1B32]">
       <style jsx global>{`
         @media print {
           @page {
@@ -653,7 +653,7 @@ export default function Resultado() {
           html,
           body {
             background: white !important;
-            color: #0f172a !important;
+            color: #0b1b32 !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
           }
@@ -700,17 +700,17 @@ export default function Resultado() {
         }
       `}</style>
 
-      <header className="border-b border-slate-200 bg-white/90 backdrop-blur sticky top-0 z-50 no-print">
+      <header className="border-b border-[#0B1B32]/10 bg-[#F7F2E8]/95 backdrop-blur sticky top-0 z-50 no-print">
         <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-slate-900 flex items-center justify-center text-amber-400">
+            <div className="w-9 h-9 rounded-xl bg-[#0B1B32] flex items-center justify-center text-[#C89B3C]">
               <Flame className="w-5 h-5" />
             </div>
             <div>
-              <span className="block font-extrabold text-lg tracking-tight text-slate-900">
+              <span className="block font-extrabold text-lg tracking-tight text-[#0B1B32]">
                 Meu Chamado
               </span>
-              <span className="block text-[10px] uppercase tracking-[0.2em] text-slate-400">
+              <span className="block text-[10px] uppercase tracking-[0.2em] text-[#0B1B32]/55">
                 Descubra · Desenvolva · Sirva
               </span>
             </div>
@@ -718,7 +718,7 @@ export default function Resultado() {
 
           <button
             onClick={handleRestart}
-            className="flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 py-2 px-3 rounded-lg hover:bg-slate-100 transition-colors"
+            className="flex items-center gap-1.5 text-xs font-bold text-[#0B1B32]/75 hover:text-[#0B1B32] py-2 px-3 rounded-lg hover:bg-[#0B1B32]/5 transition-colors"
           >
             <RotateCcw className="w-4 h-4" />
             Refazer
@@ -727,8 +727,8 @@ export default function Resultado() {
       </header>
 
       {!supabaseActive && (
-        <div className="bg-amber-500/10 border-b border-amber-500/20 py-2.5 text-center text-xs font-medium text-amber-800 no-print flex items-center justify-center gap-2 px-4">
-          <Compass className="w-4 h-4 text-amber-600" />
+        <div className="bg-[#C89B3C]/12 border-b border-[#C89B3C]/30 py-2.5 text-center text-xs font-medium text-[#0B1B32] no-print flex items-center justify-center gap-2 px-4">
+          <Compass className="w-4 h-4 text-[#8B6A24]" />
           <span>
             Você está no <strong>Modo de Demonstração</strong>. Os resultados
             estão salvos somente neste dispositivo.
@@ -737,17 +737,17 @@ export default function Resultado() {
       )}
 
       {syncStatus === "pending" && (
-        <div className="no-print flex items-center justify-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-center text-xs font-medium text-amber-900">
-          <Compass className="h-4 w-4 shrink-0 text-amber-600" />
+        <div className="no-print flex items-center justify-center gap-2 border-b border-[#C89B3C]/35 bg-[#C89B3C]/12 px-4 py-2.5 text-center text-xs font-medium text-[#0B1B32]">
+          <Compass className="h-4 w-4 shrink-0 text-[#8B6A24]" />
           <span>
-            Este relatÃ³rio estÃ¡ disponÃ­vel neste dispositivo, mas a
-            sincronizaÃ§Ã£o ainda nÃ£o foi concluÃ­da.
+            Este relatório está disponível neste dispositivo, mas a
+            sincronização ainda não foi concluída.
           </span>
           <button
             type="button"
             onClick={() => void handleRetry()}
             disabled={retrying}
-            className="shrink-0 rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-bold text-amber-900 transition-colors hover:bg-amber-100 disabled:cursor-wait disabled:opacity-60"
+            className="shrink-0 rounded-lg border border-[#0B1B32]/20 bg-white px-3 py-1.5 font-bold text-[#0B1B32] transition-colors hover:bg-[#F7F2E8] disabled:cursor-wait disabled:opacity-60"
           >
             {retrying ? "Sincronizando..." : "Tentar novamente"}
           </button>
@@ -755,25 +755,25 @@ export default function Resultado() {
       )}
 
       <main className="max-w-6xl mx-auto px-4 py-8 sm:py-12 w-full print-container">
-        <section className="bg-slate-950 text-white rounded-3xl overflow-hidden shadow-xl mb-8 print-page print-avoid">
-          <div className="relative p-7 sm:p-10">
-            <div className="absolute inset-0 opacity-20 bg-[radial-gradient(circle_at_top_right,_#f59e0b,_transparent_35%)]" />
+        <section className="bg-[#0B1B32] text-white rounded-3xl overflow-hidden shadow-xl mb-8 print-page print-avoid">
+          <div className="relative p-6 sm:p-10">
+            <div className="absolute inset-0 opacity-20 bg-[radial-gradient(circle_at_top_right,_#C89B3C,_transparent_38%)]" />
 
             <div className="relative grid lg:grid-cols-[1.3fr_0.7fr] gap-8 items-center">
               <div>
-                <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.22em] text-amber-400">
+                <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#C89B3C]">
                   <Sparkles className="w-4 h-4" />
                   Resultado individual
                 </span>
 
                 <h1 className="text-3xl sm:text-5xl font-black mt-4 leading-tight">
                   Meu Perfil de
-                  <span className="block text-amber-400">
+                  <span className="block text-[#C89B3C]">
                     Dons Espirituais
                   </span>
                 </h1>
 
-                <p className="text-slate-300 mt-4 max-w-2xl leading-relaxed">
+                <p className="text-white/75 mt-4 max-w-2xl leading-relaxed">
                   Este relatório é uma ferramenta de orientação. Ele não limita
                   o que Deus pode fazer por meio de você e deve ser confirmado
                   pela oração, pela Palavra, pelos frutos e pela comunidade
@@ -782,7 +782,7 @@ export default function Resultado() {
 
                 <div className="mt-7 grid sm:grid-cols-2 gap-3 text-sm">
                   <div className="rounded-2xl bg-white/10 border border-white/10 p-4">
-                    <span className="block text-slate-400 text-xs uppercase tracking-wider">
+                    <span className="block text-white/60 text-xs uppercase tracking-wider">
                       Participante
                     </span>
                     <strong className="block mt-1">
@@ -791,7 +791,7 @@ export default function Resultado() {
                   </div>
 
                   <div className="rounded-2xl bg-white/10 border border-white/10 p-4">
-                    <span className="block text-slate-400 text-xs uppercase tracking-wider">
+                    <span className="block text-white/60 text-xs uppercase tracking-wider">
                       Data do relatório
                     </span>
                     <strong className="block mt-1">{participantDate}</strong>
@@ -800,13 +800,13 @@ export default function Resultado() {
               </div>
 
               {primaryGift && primaryPremium && (
-                <div className="bg-white text-slate-900 rounded-3xl p-6 shadow-2xl">
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-600">
+                <div className="bg-[#FFFCF7] text-[#0B1B32] rounded-3xl p-6 shadow-2xl">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#8B6A24]">
                     Dom de maior destaque
                   </span>
 
                   <div className="mt-5 flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center">
+                    <div className="w-14 h-14 rounded-2xl bg-[#C89B3C]/20 text-[#8B6A24] flex items-center justify-center">
                       {(() => {
                         const PrimaryIcon =
                           giftIcons[primaryGift.id] || Compass;
@@ -815,24 +815,24 @@ export default function Resultado() {
                     </div>
 
                     <div>
-                      <h2 className="text-2xl font-black">
+                      <h2 className="text-2xl font-black text-[#0B1B32]">
                         {primaryGift.name}
                       </h2>
-                      <p className="text-4xl font-black text-amber-600 mt-1">
+                      <p className="text-4xl font-black text-[#C89B3C] mt-1">
                         {primaryGift.percentage}%
                       </p>
                     </div>
                   </div>
 
-                  <p className="text-sm text-slate-600 leading-relaxed mt-5">
+                  <p className="text-sm text-[#0B1B32]/75 leading-relaxed mt-5">
                     {primaryPremium.focus}
                   </p>
 
-                  <div className="mt-5 rounded-2xl bg-slate-50 border border-slate-200 p-4">
-                    <p className="text-sm italic text-slate-700">
+                  <div className="mt-5 rounded-2xl bg-[#F7F2E8] border border-[#0B1B32]/12 p-4">
+                    <p className="text-sm italic text-[#0B1B32]/85">
                       “{primaryPremium.verse}”
                     </p>
-                    <strong className="block text-xs text-slate-500 mt-2">
+                    <strong className="block text-xs text-[#8B6A24] mt-2">
                       {primaryPremium.reference}
                     </strong>
                   </div>
@@ -845,7 +845,7 @@ export default function Resultado() {
         <div className="flex flex-wrap gap-2 mb-8 no-print">
           <button
             onClick={() => window.print()}
-            className="flex items-center gap-2 py-3 px-5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold text-sm rounded-xl transition-all shadow-sm"
+            className="flex items-center gap-2 py-3 px-5 bg-[#FFFCF7] border border-[#0B1B32]/20 hover:bg-white text-[#0B1B32] font-bold text-sm rounded-xl transition-all shadow-sm"
           >
             <Printer className="w-4 h-4" />
             Baixar PDF / Imprimir
@@ -853,37 +853,37 @@ export default function Resultado() {
 
           <button
             onClick={handleShare}
-            className="flex items-center gap-2 py-3 px-5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm rounded-xl transition-all shadow-sm"
+            className="flex items-center gap-2 py-3 px-5 bg-[#0B1B32] hover:bg-[#13294B] text-white font-bold text-sm rounded-xl transition-all shadow-sm"
           >
-            <Share2 className="w-4 h-4" />
+            <Share2 className="w-4 h-4 text-[#C89B3C]" />
             {copied ? "Link copiado!" : "Compartilhar"}
           </button>
         </div>
 
         <section className="grid lg:grid-cols-[0.9fr_1.1fr] gap-6 mb-8 print-page">
-          <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm print-avoid">
+          <div className="bg-[#FFFCF7] rounded-3xl border border-[#0B1B32]/12 p-6 sm:p-8 shadow-sm print-avoid">
             <div className="flex items-center gap-3 mb-5">
-              <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-[#0B1B32] text-[#C89B3C] flex items-center justify-center">
                 <Users className="w-5 h-5" />
               </div>
               <div>
-                <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-indigo-600">
+                <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#8B6A24]">
                   Resumo executivo
                 </span>
-                <h2 className="text-xl font-black text-slate-900">
+                <h2 className="text-xl font-black text-[#0B1B32]">
                   Seu perfil ministerial
                 </h2>
               </div>
             </div>
 
-            <p className="text-slate-600 leading-relaxed">{profileSummary}</p>
+            <p className="text-[#0B1B32]/75 leading-relaxed">{profileSummary}</p>
 
-            <div className="mt-6 rounded-2xl bg-amber-50 border border-amber-200 p-5">
-              <h3 className="font-black text-amber-900 flex items-center gap-2">
-                <Lightbulb className="w-5 h-5" />
+            <div className="mt-6 rounded-2xl bg-[#C89B3C]/12 border border-[#C89B3C]/30 p-5">
+              <h3 className="font-black text-[#0B1B32] flex items-center gap-2">
+                <Lightbulb className="w-5 h-5 text-[#8B6A24]" />
                 Como interpretar
               </h3>
-              <p className="text-sm text-amber-900/80 leading-relaxed mt-2">
+              <p className="text-sm text-[#0B1B32]/80 leading-relaxed mt-2">
                 As porcentagens indicam afinidade com as respostas do teste, não
                 uma medida absoluta de espiritualidade ou maturidade. Dons
                 semelhantes podem aparecer empatados e se complementar.
@@ -891,9 +891,9 @@ export default function Resultado() {
             </div>
           </div>
 
-          <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm print-avoid">
-            <h2 className="text-xl font-black text-slate-900 flex items-center gap-2 mb-6">
-              <Crown className="w-5 h-5 text-amber-500" />
+          <div className="bg-[#FFFCF7] rounded-3xl border border-[#0B1B32]/12 p-6 sm:p-8 shadow-sm print-avoid">
+            <h2 className="text-xl font-black text-[#0B1B32] flex items-center gap-2 mb-6">
+              <Crown className="w-5 h-5 text-[#C89B3C]" />
               Cinco maiores destaques
             </h2>
 
@@ -906,15 +906,15 @@ export default function Resultado() {
                     key={gift.id}
                     className={`rounded-2xl border p-4 flex items-center gap-4 ${
                       index === 0
-                        ? "bg-amber-50 border-amber-300"
-                        : "bg-slate-50 border-slate-200"
+                        ? "bg-[#C89B3C]/14 border-[#C89B3C]/50"
+                        : "bg-[#F7F2E8]/70 border-[#0B1B32]/10"
                     }`}
                   >
                     <div
                       className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
                         index === 0
-                          ? "bg-amber-100 text-amber-600"
-                          : "bg-white text-slate-600 border border-slate-200"
+                          ? "bg-[#0B1B32] text-[#C89B3C]"
+                          : "bg-white text-[#0B1B32] border border-[#0B1B32]/12"
                       }`}
                     >
                       <Icon className="w-5 h-5" />
@@ -922,20 +922,20 @@ export default function Resultado() {
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-extrabold text-slate-900 truncate">
+                        <h3 className="font-extrabold text-[#0B1B32] truncate">
                           {gift.name}
                         </h3>
-                        <span className="font-black text-slate-900">
+                        <span className="font-black text-[#0B1B32]">
                           {gift.percentage}%
                         </span>
                       </div>
 
-                      <div className="h-1.5 bg-slate-200 rounded-full mt-2 overflow-hidden">
+                      <div className="h-1.5 bg-[#0B1B32]/12 rounded-full mt-2 overflow-hidden">
                         <div
                           className={
                             index === 0
-                              ? "h-full bg-amber-500 rounded-full"
-                              : "h-full bg-slate-800 rounded-full"
+                              ? "h-full bg-[#C89B3C] rounded-full"
+                              : "h-full bg-[#0B1B32] rounded-full"
                           }
                           style={{ width: `${gift.percentage}%` }}
                         />
@@ -948,9 +948,9 @@ export default function Resultado() {
           </div>
         </section>
 
-        <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 mb-8 shadow-sm print-chart print-page">
-          <h2 className="text-xl font-black text-slate-900 mb-6 flex items-center gap-2">
-            <Activity className="w-5 h-5 text-indigo-500" />
+        <section className="bg-[#FFFCF7] rounded-3xl border border-[#0B1B32]/12 p-6 sm:p-8 mb-8 shadow-sm print-chart print-page">
+          <h2 className="text-xl font-black text-[#0B1B32] mb-6 flex items-center gap-2">
+            <Activity className="w-5 h-5 text-[#C89B3C]" />
             Visão geral de todos os dons
           </h2>
           <GiftsChart data={chartData} />
@@ -958,10 +958,10 @@ export default function Resultado() {
 
         <section className="mb-8">
           <div className="mb-6">
-            <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-600">
+            <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#8B6A24]">
               Desenvolvimento pessoal
             </span>
-            <h2 className="text-2xl font-black text-slate-900 mt-1">
+            <h2 className="text-2xl font-black text-[#0B1B32] mt-1">
               Entenda seus cinco principais dons
             </h2>
           </div>
@@ -974,26 +974,26 @@ export default function Resultado() {
               return (
                 <article
                   key={gift.id}
-                  className="premium-gift-card bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm"
+                  className="premium-gift-card bg-[#FFFCF7] rounded-3xl border border-[#0B1B32]/12 overflow-hidden shadow-sm"
                 >
-                  <div className="p-5 sm:p-6 bg-gradient-to-r from-amber-50 to-white border-b border-slate-200">
+                  <div className="p-5 sm:p-6 bg-gradient-to-r from-[#C89B3C]/12 to-[#FFFCF7] border-b border-[#0B1B32]/10">
                     <div className="flex items-center justify-between gap-4">
                       <div className="flex items-center gap-4 min-w-0">
-                        <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                        <div className="w-12 h-12 rounded-2xl bg-[#0B1B32] text-[#C89B3C] flex items-center justify-center shrink-0">
                           <Icon className="w-6 h-6" />
                         </div>
 
                         <div className="min-w-0">
-                          <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-600">
+                          <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#8B6A24]">
                             Destaque {index + 1}
                           </span>
-                          <h3 className="text-xl font-black text-slate-900 truncate">
+                          <h3 className="text-xl font-black text-[#0B1B32] truncate">
                             {gift.name}
                           </h3>
                         </div>
                       </div>
 
-                      <span className="text-3xl font-black text-slate-900">
+                      <span className="text-3xl font-black text-[#0B1B32]">
                         {gift.percentage}%
                       </span>
                     </div>
@@ -1001,39 +1001,39 @@ export default function Resultado() {
 
                   <div className="p-5 sm:p-6 space-y-5">
                     <div>
-                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#0B1B32]/60">
                         Definição
                       </h4>
-                      <p className="text-sm text-slate-700 leading-relaxed mt-2">
+                      <p className="text-sm text-[#0B1B32]/85 leading-relaxed mt-2">
                         {gift.description}
                       </p>
                     </div>
 
                     <div className="grid md:grid-cols-2 gap-4">
-                      <div className="rounded-2xl bg-emerald-50 border border-emerald-100 p-4">
-                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
+                      <div className="rounded-2xl bg-emerald-50 border border-emerald-200/80 p-4">
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
                           Pontos fortes
                         </h4>
                         <ul className="mt-3 space-y-2">
                           {gift.strengths.map((item) => (
                             <li
                               key={item}
-                              className="text-xs text-slate-700 flex gap-2"
+                              className="text-xs text-[#0B1B32]/85 flex gap-2"
                             >
-                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                               <span>{item}</span>
                             </li>
                           ))}
                         </ul>
                       </div>
 
-                      <div className="rounded-2xl bg-rose-50 border border-rose-100 p-4">
-                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-rose-800">
+                      <div className="rounded-2xl bg-rose-50 border border-rose-200/80 p-4">
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-rose-900">
                           Pontos de atenção
                         </h4>
                         <ul className="mt-3 space-y-2 list-disc pl-4">
                           {gift.warnings.map((item) => (
-                            <li key={item} className="text-xs text-slate-700">
+                            <li key={item} className="text-xs text-[#0B1B32]/85">
                               {item}
                             </li>
                           ))}
@@ -1042,44 +1042,44 @@ export default function Resultado() {
                     </div>
 
                     <div className="grid md:grid-cols-3 gap-4">
-                      <div className="rounded-2xl bg-blue-50 border border-blue-100 p-4">
-                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-blue-800">
+                      <div className="rounded-2xl bg-[#F7F2E8] border border-[#0B1B32]/12 p-4">
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#0B1B32]">
                           Onde servir
                         </h4>
                         <ul className="mt-3 space-y-2 list-disc pl-4">
                           {gift.ministrySuggestions.map((item) => (
-                            <li key={item} className="text-xs text-slate-700">
+                            <li key={item} className="text-xs text-[#0B1B32]/80">
                               {item}
                             </li>
                           ))}
                         </ul>
                       </div>
 
-                      <div className="rounded-2xl bg-violet-50 border border-violet-100 p-4">
-                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-violet-800">
+                      <div className="rounded-2xl bg-[#0B1B32]/5 border border-[#0B1B32]/12 p-4">
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#0B1B32]">
                           Como desenvolver
                         </h4>
                         <ul className="mt-3 space-y-2">
                           {premium.development.map((item) => (
                             <li
                               key={item}
-                              className="text-xs text-slate-700 flex gap-2"
+                              className="text-xs text-[#0B1B32]/80 flex gap-2"
                             >
-                              <Target className="w-4 h-4 text-violet-600 shrink-0 mt-0.5" />
+                              <Target className="w-4 h-4 text-[#C89B3C] shrink-0 mt-0.5" />
                               <span>{item}</span>
                             </li>
                           ))}
                         </ul>
                       </div>
 
-                      <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4">
-                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-800">
+                      <div className="rounded-2xl bg-[#C89B3C]/12 border border-[#C89B3C]/30 p-4">
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#8B6A24]">
                           Versículo-chave
                         </h4>
-                        <p className="text-sm italic text-slate-700 mt-3">
+                        <p className="text-sm italic text-[#0B1B32]/85 mt-3">
                           “{premium.verse}”
                         </p>
-                        <strong className="block text-xs text-amber-800 mt-3">
+                        <strong className="block text-xs text-[#8B6A24] mt-3">
                           {premium.reference}
                         </strong>
                       </div>
@@ -1093,10 +1093,10 @@ export default function Resultado() {
 
         <section className="screen-only mb-8">
           <div className="mb-6">
-            <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-slate-500">
+            <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#8B6A24]">
               Consulta completa
             </span>
-            <h2 className="text-2xl font-black text-slate-900 mt-1">
+            <h2 className="text-2xl font-black text-[#0B1B32] mt-1">
               Todos os 18 dons
             </h2>
           </div>
@@ -1110,8 +1110,8 @@ export default function Resultado() {
               return (
                 <div
                   key={gift.id}
-                  className={`bg-white rounded-2xl border overflow-hidden ${
-                    isTopFive ? "border-amber-200" : "border-slate-200"
+                  className={`bg-[#FFFCF7] rounded-2xl border overflow-hidden ${
+                    isTopFive ? "border-[#C89B3C]/45" : "border-[#0B1B32]/12"
                   }`}
                 >
                   <button
@@ -1125,8 +1125,8 @@ export default function Resultado() {
                       <div
                         className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
                           isTopFive
-                            ? "bg-amber-100 text-amber-600"
-                            : "bg-slate-100 text-slate-600"
+                            ? "bg-[#0B1B32] text-[#C89B3C]"
+                            : "bg-[#F7F2E8] text-[#0B1B32]"
                         }`}
                       >
                         <Icon className="w-5 h-5" />
@@ -1134,41 +1134,41 @@ export default function Resultado() {
 
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <h3 className="font-black text-slate-900 truncate">
+                          <h3 className="font-black text-[#0B1B32] truncate">
                             {gift.name}
                           </h3>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F7F2E8] text-[#0B1B32]/75">
                             {isTopFive
                               ? `Top ${index + 1}`
                               : `Posição ${index + 1}`}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-500 mt-1 truncate max-w-xl">
+                        <p className="text-xs text-[#0B1B32]/65 mt-1 truncate max-w-xl">
                           {gift.description}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-3 shrink-0">
-                      <span className="font-black text-slate-900">
+                      <span className="font-black text-[#0B1B32]">
                         {gift.percentage}%
                       </span>
                       {isExpanded ? (
-                        <ChevronUp className="w-5 h-5 text-slate-400" />
+                        <ChevronUp className="w-5 h-5 text-[#0B1B32]/50" />
                       ) : (
-                        <ChevronDown className="w-5 h-5 text-slate-400" />
+                        <ChevronDown className="w-5 h-5 text-[#0B1B32]/50" />
                       )}
                     </div>
                   </button>
 
                   {isExpanded && (
-                    <div className="border-t border-slate-100 p-5 bg-slate-50/50">
+                    <div className="border-t border-[#0B1B32]/10 p-5 bg-[#F7F2E8]/60">
                       <div className="grid md:grid-cols-3 gap-4 text-sm">
                         <div>
-                          <h4 className="font-extrabold text-slate-700">
+                          <h4 className="font-extrabold text-[#0B1B32]">
                             Pontos fortes
                           </h4>
-                          <ul className="list-disc pl-5 mt-2 space-y-1 text-slate-600">
+                          <ul className="list-disc pl-5 mt-2 space-y-1 text-[#0B1B32]/75">
                             {gift.strengths.map((item) => (
                               <li key={item}>{item}</li>
                             ))}
@@ -1176,10 +1176,10 @@ export default function Resultado() {
                         </div>
 
                         <div>
-                          <h4 className="font-extrabold text-slate-700">
+                          <h4 className="font-extrabold text-[#0B1B32]">
                             Pontos de atenção
                           </h4>
-                          <ul className="list-disc pl-5 mt-2 space-y-1 text-slate-600">
+                          <ul className="list-disc pl-5 mt-2 space-y-1 text-[#0B1B32]/75">
                             {gift.warnings.map((item) => (
                               <li key={item}>{item}</li>
                             ))}
@@ -1187,10 +1187,10 @@ export default function Resultado() {
                         </div>
 
                         <div>
-                          <h4 className="font-extrabold text-slate-700">
+                          <h4 className="font-extrabold text-[#0B1B32]">
                             Sugestões práticas
                           </h4>
-                          <ul className="list-disc pl-5 mt-2 space-y-1 text-slate-600">
+                          <ul className="list-disc pl-5 mt-2 space-y-1 text-[#0B1B32]/75">
                             {gift.ministrySuggestions.map((item) => (
                               <li key={item}>{item}</li>
                             ))}
@@ -1205,13 +1205,13 @@ export default function Resultado() {
           </div>
         </section>
 
-        <section className="final-page bg-slate-950 text-white rounded-3xl p-7 sm:p-10 print-avoid">
+        <section className="final-page bg-[#0B1B32] text-white rounded-3xl p-7 sm:p-10 print-avoid">
           <div className="max-w-3xl mx-auto text-center">
-            <div className="w-14 h-14 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center mx-auto">
+            <div className="w-14 h-14 rounded-2xl bg-[#C89B3C] text-[#0B1B32] flex items-center justify-center mx-auto">
               <Target className="w-7 h-7" />
             </div>
 
-            <span className="block text-[10px] font-extrabold uppercase tracking-[0.22em] text-amber-400 mt-6">
+            <span className="block text-[10px] font-extrabold uppercase tracking-[0.22em] text-[#C89B3C] mt-6">
               Próximos passos
             </span>
 
@@ -1219,7 +1219,7 @@ export default function Resultado() {
               Transforme descoberta em serviço
             </h2>
 
-            <p className="text-slate-300 leading-relaxed mt-4">
+            <p className="text-white/75 leading-relaxed mt-4">
               Dons se desenvolvem quando são praticados com amor, caráter,
               treinamento e acompanhamento. Use este relatório como ponto de
               partida, não como uma definição final.
@@ -1236,40 +1236,40 @@ export default function Resultado() {
                   key={item}
                   className="rounded-2xl bg-white/10 border border-white/10 p-4 flex gap-3"
                 >
-                  <CheckCircle2 className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-                  <span className="text-sm text-slate-200">{item}</span>
+                  <CheckCircle2 className="w-5 h-5 text-[#C89B3C] shrink-0 mt-0.5" />
+                  <span className="text-sm text-white/90">{item}</span>
                 </div>
               ))}
             </div>
 
             <div className="mt-8 pt-7 border-t border-white/10">
-              <p className="text-lg italic text-slate-200">
+              <p className="text-lg italic text-white/90">
                 “Há diversidade de dons, mas o Espírito é o mesmo.”
               </p>
-              <strong className="block text-sm text-amber-400 mt-2">
+              <strong className="block text-sm text-[#C89B3C] mt-2">
                 1 Coríntios 12:4
               </strong>
             </div>
 
             <div className="mt-8">
               <strong className="block text-2xl">Meu Chamado</strong>
-              <span className="block text-xs uppercase tracking-[0.25em] text-slate-400 mt-2">
+              <span className="block text-xs uppercase tracking-[0.25em] text-white/60 mt-2">
                 Descubra · Desenvolva · Sirva
               </span>
             </div>
           </div>
         </section>
 
-        <div className="mt-8 bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-sm no-print">
-          <h3 className="font-extrabold text-slate-900 text-lg">
+        <div className="mt-8 bg-[#FFFCF7] rounded-2xl border border-[#0B1B32]/12 p-8 text-center shadow-sm no-print">
+          <h3 className="font-extrabold text-[#0B1B32] text-lg">
             Deseja realizar o teste novamente?
           </h3>
-          <p className="text-slate-500 text-sm mt-1 mb-5">
+          <p className="text-[#0B1B32]/70 text-sm mt-1 mb-5">
             Ao refazer, o resultado atual será apagado deste dispositivo.
           </p>
           <button
             onClick={handleRestart}
-            className="inline-flex items-center gap-2 py-3 px-6 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm rounded-xl transition-all"
+            className="inline-flex items-center gap-2 py-3 px-6 bg-[#F7F2E8] border border-[#0B1B32]/15 hover:bg-white text-[#0B1B32] font-bold text-sm rounded-xl transition-all"
           >
             <RotateCcw className="w-4 h-4" />
             Limpar e refazer teste
@@ -1277,7 +1277,7 @@ export default function Resultado() {
         </div>
       </main>
 
-      <footer className="mt-auto border-t border-slate-200 bg-white py-8 text-center text-slate-500 text-xs no-print">
+      <footer className="mt-auto border-t border-[#0B1B32]/10 bg-[#FFFCF7] py-8 text-center text-[#0B1B32]/65 text-xs no-print">
         <p>
           © {new Date().getFullYear()} Meu Chamado. Todos os direitos
           reservados.

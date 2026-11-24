@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { AuthenticatedShell } from "@/components/layout/AuthenticatedShell";
 import { ChurchSwitcher } from "@/components/auth/ChurchSwitcher";
 import {
   resolveCurrentChurchContext,
@@ -373,7 +374,12 @@ export default async function AdminPage() {
     "Sua igreja";
 
   return (
-    <main className="min-h-screen bg-[#F6F2E9] text-[#122B4A]">
+    <AuthenticatedShell
+      role={context.role}
+      churchName={churchName}
+      userName={context.displayName}
+    >
+      <main className="min-h-screen bg-[#F6F2E9] text-[#122B4A]">
       <header className="border-b border-[#122B4A]/10 bg-[#FFFCF7]">
         <div className="mx-auto flex min-h-20 max-w-7xl items-center justify-between gap-5 px-4 sm:px-6 lg:px-8">
           <div>
@@ -390,12 +396,21 @@ export default async function AdminPage() {
             </h1>
           </div>
 
-          <Button
-            href="/central-pastoral"
-            variant="outline"
-          >
-            Voltar à Central
-          </Button>
+          <div className="flex items-center gap-3">
+            <Button
+              href="/admin/jornada"
+              variant="outline"
+            >
+              Configurar Jornada
+            </Button>
+
+            <Button
+              href="/central-pastoral"
+              variant="outline"
+            >
+              Voltar à Central
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -511,5 +526,6 @@ export default async function AdminPage() {
         </section>
       </div>
     </main>
+    </AuthenticatedShell>
   );
 }

@@ -147,7 +147,7 @@ const upcomingDocuments = [
 
 function BrandMark() {
   return (
-    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-950 text-amber-400">
+    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#0B1B32] text-[#C89B3C]">
       <svg
         viewBox="0 0 24 24"
         fill="none"
@@ -174,16 +174,16 @@ function SectionTitle({
 }) {
   return (
     <div className="max-w-3xl">
-      <p className="text-xs font-extrabold uppercase tracking-[0.22em] text-amber-600">
+      <p className="text-xs font-extrabold uppercase tracking-[0.22em] text-[#8B6A24]">
         {eyebrow}
       </p>
 
-      <h2 className="mt-3 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">
+      <h2 className="mt-3 text-3xl font-black tracking-tight text-[#0B1B32] sm:text-4xl">
         {title}
       </h2>
 
       {description && (
-        <p className="mt-4 text-base leading-8 text-slate-600">{description}</p>
+        <p className="mt-4 text-base leading-8 text-[#0B1B32]/75">{description}</p>
       )}
     </div>
   );
@@ -191,41 +191,41 @@ function SectionTitle({
 
 export default function FundacaoPage() {
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/90 backdrop-blur">
+    <div className="min-h-screen overflow-x-hidden bg-[#F7F2E8] text-[#0B1B32]">
+      <header className="sticky top-0 z-50 border-b border-[#0B1B32]/10 bg-[#F7F2E8]/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-4 py-4 sm:px-6 lg:px-8">
           <Link href="/" className="flex items-center gap-3">
             <BrandMark />
 
             <div>
-              <span className="block text-base font-black tracking-tight text-slate-950">
+              <span className="block text-base font-black tracking-tight text-[#0B1B32]">
                 Meu Chamado
               </span>
 
-              <span className="block text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
+              <span className="block text-[10px] font-bold uppercase tracking-[0.2em] text-[#0B1B32]/55">
                 Fundação do produto
               </span>
             </div>
           </Link>
 
-          <nav className="hidden items-center gap-5 text-sm font-bold text-slate-600 md:flex">
-            <a href="#fundacao" className="transition hover:text-slate-950">
+          <nav className="hidden items-center gap-5 text-sm font-bold text-[#0B1B32]/75 md:flex">
+            <a href="#fundacao" className="transition hover:text-[#0B1B32]">
               Fundação
             </a>
-            <a href="#constituicao" className="transition hover:text-slate-950">
+            <a href="#constituicao" className="transition hover:text-[#0B1B32]">
               Constituição
             </a>
-            <a href="#jornada" className="transition hover:text-slate-950">
+            <a href="#jornada" className="transition hover:text-[#0B1B32]">
               Jornada
             </a>
-            <a href="#decisoes" className="transition hover:text-slate-950">
+            <a href="#decisoes" className="transition hover:text-[#0B1B32]">
               Decisões
             </a>
           </nav>
 
           <Link
             href="/"
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-extrabold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100"
+            className="rounded-xl border border-[#0B1B32]/15 bg-[#FFFCF7] px-4 py-2 text-sm font-extrabold text-[#0B1B32] transition hover:border-[#0B1B32]/30 hover:bg-white"
           >
             Voltar ao início
           </Link>
@@ -235,13 +235,13 @@ export default function FundacaoPage() {
       <main>
         <section
           id="fundacao"
-          className="relative overflow-hidden bg-slate-950 text-white"
+          className="relative overflow-hidden bg-[#0B1B32] text-white"
         >
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_rgba(245,158,11,0.18),_transparent_35%)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_rgba(200,155,60,0.22),_transparent_38%)]" />
 
           <div className="relative mx-auto grid max-w-7xl gap-12 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-[1.2fr_0.8fr] lg:px-8">
             <div>
-              <span className="inline-flex rounded-full border border-amber-400/20 bg-amber-400/10 px-4 py-2 text-xs font-extrabold uppercase tracking-[0.22em] text-amber-400">
+              <span className="inline-flex rounded-full border border-[#C89B3C]/35 bg-[#C89B3C]/12 px-4 py-2 text-xs font-extrabold uppercase tracking-[0.22em] text-[#C89B3C]">
                 Projeto Gênesis
               </span>
 
@@ -249,7 +249,7 @@ export default function FundacaoPage() {
                 Desenvolvendo pessoas para cumprir o seu chamado.
               </h1>
 
-              <p className="mt-7 max-w-3xl text-lg leading-9 text-slate-300">
+              <p className="mt-7 max-w-3xl text-lg leading-9 text-white/75">
                 O Meu Chamado é uma plataforma de desenvolvimento ministerial
                 criada para ajudar igrejas a acompanhar pessoas desde o
                 primeiro contato até a formação de novos líderes.
@@ -258,22 +258,22 @@ export default function FundacaoPage() {
               <div className="mt-9 flex flex-wrap gap-3">
                 <a
                   href="#carta"
-                  className="rounded-xl bg-amber-400 px-5 py-3 text-sm font-extrabold text-slate-950 transition hover:bg-amber-300"
+                  className="rounded-xl bg-[#C89B3C] px-5 py-3 text-sm font-extrabold text-[#0B1B32] transition hover:bg-[#d8ad50]"
                 >
                   Ler a Carta de Fundação
                 </a>
 
                 <a
                   href="#constituicao"
-                  className="rounded-xl border border-white/15 bg-white/5 px-5 py-3 text-sm font-extrabold text-white transition hover:bg-white/10"
+                  className="rounded-xl border border-white/20 bg-white/8 px-5 py-3 text-sm font-extrabold text-white transition hover:bg-white/15"
                 >
                   Conhecer os princípios
                 </a>
               </div>
             </div>
 
-            <aside className="rounded-3xl border border-white/10 bg-white/5 p-7 backdrop-blur sm:p-9">
-              <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-amber-400">
+            <aside className="rounded-3xl border border-white/12 bg-white/8 p-7 backdrop-blur sm:p-9">
+              <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#C89B3C]">
                 Estrela-guia
               </p>
 
@@ -281,14 +281,14 @@ export default function FundacaoPage() {
                 Como sabemos que o Meu Chamado está cumprindo sua missão?
               </p>
 
-              <p className="mt-5 leading-8 text-slate-300">
+              <p className="mt-5 leading-8 text-white/75">
                 Quando mais pessoas estiverem crescendo espiritualmente,
                 servindo, liderando e formando novos líderes com o apoio da
                 plataforma.
               </p>
 
-              <div className="mt-8 border-t border-white/10 pt-7">
-                <p className="text-sm font-bold text-slate-400">
+              <div className="mt-8 border-t border-white/12 pt-7">
+                <p className="text-sm font-bold text-white/60">
                   Categoria do produto
                 </p>
 
@@ -300,7 +300,7 @@ export default function FundacaoPage() {
           </div>
         </section>
 
-        <section id="carta" className="bg-white py-20 sm:py-28">
+        <section id="carta" className="bg-[#FFFCF7] py-20 sm:py-28">
           <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
             <SectionTitle
               eyebrow="01 — Carta de Fundação"
@@ -308,8 +308,8 @@ export default function FundacaoPage() {
               description="A carta que orienta a construção do produto, suas prioridades e seu compromisso com igrejas, líderes e pessoas."
             />
 
-            <div className="mt-10 rounded-3xl border border-slate-200 bg-slate-50 p-7 sm:p-10">
-              <div className="space-y-5 text-lg leading-9 text-slate-700">
+            <div className="mt-10 rounded-3xl border border-[#0B1B32]/12 bg-[#F7F2E8] p-7 sm:p-10">
+              <div className="space-y-5 text-lg leading-9 text-[#0B1B32]/85">
                 <p>
                   O Meu Chamado nasceu da convicção de que a tecnologia deve
                   servir à missão da igreja, e não substituí-la.
@@ -356,7 +356,7 @@ export default function FundacaoPage() {
                   espiritual e ministerial das pessoas.
                 </p>
 
-                <p className="font-extrabold text-slate-950">
+                <p className="font-extrabold text-[#0B1B32]">
                   Nosso compromisso é servir a Igreja de Cristo com tecnologia
                   que aproxima, organiza, fortalece e desenvolve.
                 </p>
@@ -365,7 +365,7 @@ export default function FundacaoPage() {
           </div>
         </section>
 
-        <section className="border-y border-slate-200 bg-slate-50 py-20 sm:py-28">
+        <section className="border-y border-[#0B1B32]/10 bg-[#F7F2E8] py-20 sm:py-28">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <SectionTitle
               eyebrow="02 — Identidade"
@@ -374,37 +374,37 @@ export default function FundacaoPage() {
             />
 
             <div className="mt-10 grid gap-5 lg:grid-cols-3">
-              <article className="rounded-3xl border border-slate-200 bg-white p-7">
-                <span className="text-xs font-extrabold uppercase tracking-[0.2em] text-amber-600">
+              <article className="rounded-3xl border border-[#0B1B32]/12 bg-[#FFFCF7] p-7">
+                <span className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#8B6A24]">
                   Propósito
                 </span>
 
-                <h3 className="mt-4 text-2xl font-black text-slate-950">
+                <h3 className="mt-4 text-2xl font-black text-[#0B1B32]">
                   Desenvolver pessoas para cumprir o seu chamado.
                 </h3>
 
-                <p className="mt-4 leading-7 text-slate-600">
+                <p className="mt-4 leading-7 text-[#0B1B32]/75">
                   A razão permanente de existência do Meu Chamado.
                 </p>
               </article>
 
-              <article className="rounded-3xl border border-slate-200 bg-white p-7">
-                <span className="text-xs font-extrabold uppercase tracking-[0.2em] text-amber-600">
+              <article className="rounded-3xl border border-[#0B1B32]/12 bg-[#FFFCF7] p-7">
+                <span className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#8B6A24]">
                   Missão
                 </span>
 
-                <h3 className="mt-4 text-2xl font-black text-slate-950">
+                <h3 className="mt-4 text-2xl font-black text-[#0B1B32]">
                   Capacitar igrejas a desenvolver pessoas, formar líderes e
                   cumprir sua missão por meio da tecnologia.
                 </h3>
               </article>
 
-              <article className="rounded-3xl border border-slate-200 bg-white p-7">
-                <span className="text-xs font-extrabold uppercase tracking-[0.2em] text-amber-600">
+              <article className="rounded-3xl border border-[#0B1B32]/12 bg-[#FFFCF7] p-7">
+                <span className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#8B6A24]">
                   Visão
                 </span>
 
-                <h3 className="mt-4 text-2xl font-black text-slate-950">
+                <h3 className="mt-4 text-2xl font-black text-[#0B1B32]">
                   Ser a principal plataforma de desenvolvimento ministerial
                   para igrejas no Brasil e, futuramente, no mundo.
                 </h3>
@@ -413,7 +413,7 @@ export default function FundacaoPage() {
           </div>
         </section>
 
-        <section className="bg-white py-20 sm:py-28">
+        <section className="bg-[#FFFCF7] py-20 sm:py-28">
           <div className="mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 lg:grid-cols-2 lg:px-8">
             <div>
               <SectionTitle
@@ -421,14 +421,14 @@ export default function FundacaoPage() {
                 title="Uma plataforma centrada na jornada"
               />
 
-              <p className="mt-6 leading-8 text-slate-600">
+              <p className="mt-6 leading-8 text-[#0B1B32]/75">
                 O Meu Chamado integra gestão, discipulado, pastoreio, formação
                 de líderes, serviço ministerial e inteligência artificial em
                 uma única experiência.
               </p>
 
-              <div className="mt-8 rounded-3xl bg-slate-950 p-7 text-white">
-                <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-amber-400">
+              <div className="mt-8 rounded-3xl bg-[#0B1B32] p-7 text-white">
+                <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#C89B3C]">
                   Promessa do produto
                 </p>
 
@@ -458,13 +458,13 @@ export default function FundacaoPage() {
                 ].map((item) => (
                   <li
                     key={item}
-                    className="flex gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4"
+                    className="flex gap-3 rounded-2xl border border-[#0B1B32]/12 bg-[#F7F2E8] p-4"
                   >
-                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-950 text-xs font-black text-amber-400">
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#0B1B32] text-xs font-black text-[#C89B3C]">
                       ×
                     </span>
 
-                    <span className="font-semibold leading-6 text-slate-700">
+                    <span className="font-semibold leading-6 text-[#0B1B32]/85">
                       {item}
                     </span>
                   </li>
@@ -476,7 +476,7 @@ export default function FundacaoPage() {
 
         <section
           id="constituicao"
-          className="border-y border-slate-200 bg-slate-50 py-20 sm:py-28"
+          className="border-y border-[#0B1B32]/10 bg-[#F7F2E8] py-20 sm:py-28"
         >
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <SectionTitle
@@ -489,19 +489,19 @@ export default function FundacaoPage() {
               {principles.map((principle) => (
                 <article
                   key={principle.number}
-                  className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-7"
+                  className="rounded-3xl border border-[#0B1B32]/12 bg-[#FFFCF7] p-6 sm:p-7"
                 >
                   <div className="flex items-start gap-4">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-sm font-black text-amber-800">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#0B1B32] text-sm font-black text-[#C89B3C]">
                       {principle.number}
                     </span>
 
                     <div>
-                      <h3 className="text-xl font-black text-slate-950">
+                      <h3 className="text-xl font-black text-[#0B1B32]">
                         {principle.title}
                       </h3>
 
-                      <p className="mt-3 leading-7 text-slate-600">
+                      <p className="mt-3 leading-7 text-[#0B1B32]/75">
                         {principle.description}
                       </p>
                     </div>
@@ -512,7 +512,7 @@ export default function FundacaoPage() {
           </div>
         </section>
 
-        <section id="jornada" className="bg-white py-20 sm:py-28">
+        <section id="jornada" className="bg-[#FFFCF7] py-20 sm:py-28">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <SectionTitle
               eyebrow="06 — Jornada"
@@ -524,29 +524,29 @@ export default function FundacaoPage() {
               {journey.map((item, index) => (
                 <article
                   key={item.step}
-                  className="relative rounded-3xl border border-slate-200 bg-slate-50 p-5"
+                  className="relative rounded-3xl border border-[#0B1B32]/12 bg-[#F7F2E8] p-5"
                 >
-                  <span className="text-xs font-black text-amber-600">
+                  <span className="text-xs font-black text-[#C89B3C]">
                     {String(index + 1).padStart(2, "0")}
                   </span>
 
-                  <h3 className="mt-3 text-lg font-black text-slate-950">
+                  <h3 className="mt-3 text-lg font-black text-[#0B1B32]">
                     {item.step}
                   </h3>
 
-                  <p className="mt-3 text-sm leading-6 text-slate-600">
+                  <p className="mt-3 text-sm leading-6 text-[#0B1B32]/75">
                     {item.description}
                   </p>
                 </article>
               ))}
             </div>
 
-            <div className="mt-8 rounded-3xl border border-amber-200 bg-amber-50 p-6 sm:p-8">
-              <p className="text-sm font-extrabold uppercase tracking-[0.18em] text-amber-800">
+            <div className="mt-8 rounded-3xl border border-[#C89B3C]/35 bg-[#C89B3C]/12 p-6 sm:p-8">
+              <p className="text-sm font-extrabold uppercase tracking-[0.18em] text-[#8B6A24]">
                 Regra de adaptação
               </p>
 
-              <p className="mt-3 text-lg font-bold leading-8 text-slate-800">
+              <p className="mt-3 text-lg font-bold leading-8 text-[#0B1B32]">
                 A igreja poderá chamar seus pequenos grupos de Células, Lifes,
                 Life Groups, PGs, Clãs, Grupos de Comunhão ou utilizar qualquer
                 outra nomenclatura própria.
@@ -557,11 +557,11 @@ export default function FundacaoPage() {
 
         <section
           id="decisoes"
-          className="border-y border-slate-200 bg-slate-950 py-20 text-white sm:py-28"
+          className="border-y border-[#0B1B32]/10 bg-[#0B1B32] py-20 text-white sm:py-28"
         >
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="max-w-3xl">
-              <p className="text-xs font-extrabold uppercase tracking-[0.22em] text-amber-400">
+              <p className="text-xs font-extrabold uppercase tracking-[0.22em] text-[#C89B3C]">
                 07 — Registro de decisões
               </p>
 
@@ -569,7 +569,7 @@ export default function FundacaoPage() {
                 Decisões que já fazem parte da arquitetura
               </h2>
 
-              <p className="mt-4 text-base leading-8 text-slate-300">
+              <p className="mt-4 text-base leading-8 text-white/75">
                 Este registro preserva o motivo das decisões e evita que o
                 produto perca sua identidade conforme crescer.
               </p>
@@ -579,9 +579,9 @@ export default function FundacaoPage() {
               {decisions.map((decision) => (
                 <article
                   key={decision.code}
-                  className="rounded-3xl border border-white/10 bg-white/5 p-6"
+                  className="rounded-3xl border border-white/12 bg-white/8 p-6"
                 >
-                  <span className="text-xs font-extrabold uppercase tracking-[0.18em] text-amber-400">
+                  <span className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#C89B3C]">
                     {decision.code}
                   </span>
 
@@ -589,7 +589,7 @@ export default function FundacaoPage() {
                     {decision.title}
                   </h3>
 
-                  <p className="mt-3 leading-7 text-slate-300">
+                  <p className="mt-3 leading-7 text-white/75">
                     {decision.description}
                   </p>
                 </article>
@@ -598,7 +598,7 @@ export default function FundacaoPage() {
           </div>
         </section>
 
-        <section className="bg-white py-20 sm:py-28">
+        <section className="bg-[#FFFCF7] py-20 sm:py-28">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <SectionTitle
               eyebrow="08 — Próximas entregas"
@@ -610,13 +610,13 @@ export default function FundacaoPage() {
               {upcomingDocuments.map((document, index) => (
                 <article
                   key={document}
-                  className="rounded-2xl border border-slate-200 bg-slate-50 p-5"
+                  className="rounded-2xl border border-[#0B1B32]/12 bg-[#F7F2E8] p-5"
                 >
-                  <span className="text-xs font-black text-amber-600">
+                  <span className="text-xs font-black text-[#C89B3C]">
                     {String(index + 1).padStart(2, "0")}
                   </span>
 
-                  <h3 className="mt-3 font-extrabold leading-6 text-slate-900">
+                  <h3 className="mt-3 font-extrabold leading-6 text-[#0B1B32]">
                     {document}
                   </h3>
                 </article>
@@ -625,13 +625,13 @@ export default function FundacaoPage() {
           </div>
         </section>
 
-        <section className="bg-amber-400 py-16">
+        <section className="bg-[#C89B3C] py-16">
           <div className="mx-auto max-w-5xl px-4 text-center sm:px-6 lg:px-8">
-            <p className="text-xs font-extrabold uppercase tracking-[0.22em] text-amber-950/70">
+            <p className="text-xs font-extrabold uppercase tracking-[0.22em] text-[#0B1B32]/75">
               Nosso compromisso
             </p>
 
-            <p className="mt-4 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">
+            <p className="mt-4 text-3xl font-black tracking-tight text-[#0B1B32] sm:text-4xl">
               Pessoas antes de processos. Desenvolvimento antes de
               administração. Propósito antes de funcionalidades.
             </p>
@@ -639,13 +639,13 @@ export default function FundacaoPage() {
         </section>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-8 text-sm text-slate-500 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
+      <footer className="border-t border-[#0B1B32]/10 bg-[#FFFCF7]">
+        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-8 text-sm text-[#0B1B32]/70 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
           <div className="flex items-center gap-3">
             <BrandMark />
 
             <div>
-              <p className="font-extrabold text-slate-900">Meu Chamado</p>
+              <p className="font-extrabold text-[#0B1B32]">Meu Chamado</p>
               <p>Desenvolvendo pessoas para cumprir o seu chamado.</p>
             </div>
           </div>

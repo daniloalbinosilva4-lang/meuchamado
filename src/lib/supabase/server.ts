@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { validateEnvironmentSecurity } from "@/lib/env";
 
 function getSupabaseConfig() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -10,6 +11,8 @@ function getSupabaseConfig() {
       "As variáveis NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY não estão configuradas.",
     );
   }
+
+  validateEnvironmentSecurity(supabaseUrl);
 
   return {
     supabaseUrl,

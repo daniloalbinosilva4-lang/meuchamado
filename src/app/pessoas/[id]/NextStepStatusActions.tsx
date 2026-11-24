@@ -151,7 +151,7 @@ export function NextStepStatusActions({
 
   if (!canManage) {
     return (
-      <div className="mt-5 rounded-xl border border-[#122B4A]/10 bg-[#FFFCF7] px-4 py-3">
+      <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
         <p className="text-xs leading-5 text-[#122B4A]/55">
           Somente proprietários, administradores e pastores podem alterar esta ação.
         </p>
@@ -203,7 +203,7 @@ export function NextStepStatusActions({
       )}
 
       {isCompleting && (
-        <div className="rounded-2xl border border-[#122B4A]/20 bg-[#F6F2E9] p-4">
+        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="font-black text-[#0B1D36]">Concluir próxima ação</p>

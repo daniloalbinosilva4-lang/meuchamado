@@ -195,24 +195,27 @@ export default function Cadastro() {
   }
 
   return (
-    <div className="flex flex-1 flex-col justify-center px-4 py-10 sm:px-6 lg:px-8">
+    <div className="flex min-h-screen flex-1 flex-col justify-center overflow-x-hidden bg-[#F7F2E8] px-4 py-10 text-[#0B1B32] sm:px-6 lg:px-8">
       <div className="mx-auto mb-6 w-full max-w-md">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 text-sm text-slate-500 transition-colors hover:text-slate-900"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-[#0B1B32]/70 transition-colors hover:text-[#0B1B32]"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4 text-[#C89B3C]" />
           Voltar para o início
         </Link>
       </div>
 
-      <div className="mx-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+      <div className="mx-auto w-full max-w-md rounded-2xl border border-[#0B1B32]/12 bg-[#FFFCF7] p-6 shadow-sm sm:p-8">
         <div className="mb-8 text-center">
-          <h2 className="text-2xl font-black text-slate-900">
+          <span className="inline-flex items-center rounded-full border border-[#C89B3C]/35 bg-[#F7F2E8] px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#8B6A24]">
+            Teste de Dons Espirituais
+          </span>
+          <h2 className="mt-3 text-2xl font-black text-[#0B1B32]">
             Identifique-se
           </h2>
 
-          <p className="mt-2 text-sm text-slate-500">
+          <p className="mt-2 text-sm text-[#0B1B32]/70">
             Preencha seus dados para gerarmos seu
             relatório personalizado de dons.
           </p>
@@ -231,14 +234,14 @@ export default function Cadastro() {
           <div>
             <label
               htmlFor="name"
-              className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500"
+              className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#0B1B32]/75"
             >
               Nome Completo{" "}
               <span className="text-red-500">*</span>
             </label>
 
             <div className="relative">
-              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[#0B1B32]/45">
                 <User className="h-5 w-5" />
               </div>
 
@@ -251,7 +254,7 @@ export default function Cadastro() {
                 value={formData.name}
                 onChange={handleChange}
                 placeholder="Ex: João Silva"
-                className="block w-full rounded-xl border border-slate-300 py-3 pl-10 pr-3 text-sm text-slate-900 outline-none transition-all placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500"
+                className="block w-full rounded-xl border border-[#0B1B32]/20 bg-white py-3 pl-10 pr-3 text-sm text-[#0B1B32] outline-none transition-all placeholder:text-[#0B1B32]/40 focus:border-[#C89B3C] focus:ring-2 focus:ring-[#C89B3C]/40"
               />
             </div>
           </div>
@@ -259,14 +262,14 @@ export default function Cadastro() {
           <div>
             <label
               htmlFor="whatsapp"
-              className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500"
+              className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#0B1B32]/75"
             >
               WhatsApp{" "}
               <span className="text-red-500">*</span>
             </label>
 
             <div className="relative">
-              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[#0B1B32]/45">
                 <Phone className="h-5 w-5" />
               </div>
 
@@ -279,7 +282,7 @@ export default function Cadastro() {
                 value={formData.whatsapp}
                 onChange={handleChange}
                 placeholder="Ex: (11) 99999-9999"
-                className="block w-full rounded-xl border border-slate-300 py-3 pl-10 pr-3 text-sm text-slate-900 outline-none transition-all placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500"
+                className="block w-full rounded-xl border border-[#0B1B32]/20 bg-white py-3 pl-10 pr-3 text-sm text-[#0B1B32] outline-none transition-all placeholder:text-[#0B1B32]/40 focus:border-[#C89B3C] focus:ring-2 focus:ring-[#C89B3C]/40"
               />
             </div>
           </div>
@@ -287,14 +290,14 @@ export default function Cadastro() {
           <div>
             <label
               htmlFor="email"
-              className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500"
+              className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#0B1B32]/75"
             >
               E-mail{" "}
               <span className="text-red-500">*</span>
             </label>
 
             <div className="relative">
-              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[#0B1B32]/45">
                 <Mail className="h-5 w-5" />
               </div>
 
@@ -307,7 +310,7 @@ export default function Cadastro() {
                 value={formData.email}
                 onChange={handleChange}
                 placeholder="seu.email@exemplo.com"
-                className="block w-full rounded-xl border border-slate-300 py-3 pl-10 pr-3 text-sm text-slate-900 outline-none transition-all placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500"
+                className="block w-full rounded-xl border border-[#0B1B32]/20 bg-white py-3 pl-10 pr-3 text-sm text-[#0B1B32] outline-none transition-all placeholder:text-[#0B1B32]/40 focus:border-[#C89B3C] focus:ring-2 focus:ring-[#C89B3C]/40"
               />
             </div>
           </div>
@@ -315,16 +318,16 @@ export default function Cadastro() {
           <div>
             <label
               htmlFor="church"
-              className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500"
+              className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#0B1B32]/75"
             >
               Igreja ou Comunidade{" "}
-              <span className="font-normal text-slate-400">
+              <span className="font-normal text-[#0B1B32]/50">
                 (Opcional)
               </span>
             </label>
 
             <div className="relative">
-              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[#0B1B32]/45">
                 <Home className="h-5 w-5" />
               </div>
 
@@ -336,7 +339,7 @@ export default function Cadastro() {
                 value={formData.church}
                 onChange={handleChange}
                 placeholder="Ex: Comunidade Local"
-                className="block w-full rounded-xl border border-slate-300 py-3 pl-10 pr-3 text-sm text-slate-900 outline-none transition-all placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500"
+                className="block w-full rounded-xl border border-[#0B1B32]/20 bg-white py-3 pl-10 pr-3 text-sm text-[#0B1B32] outline-none transition-all placeholder:text-[#0B1B32]/40 focus:border-[#C89B3C] focus:ring-2 focus:ring-[#C89B3C]/40"
               />
             </div>
           </div>
@@ -344,16 +347,16 @@ export default function Cadastro() {
           <div>
             <label
               htmlFor="city"
-              className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500"
+              className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#0B1B32]/75"
             >
               Cidade / Estado{" "}
-              <span className="font-normal text-slate-400">
+              <span className="font-normal text-[#0B1B32]/50">
                 (Opcional)
               </span>
             </label>
 
             <div className="relative">
-              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[#0B1B32]/45">
                 <MapPin className="h-5 w-5" />
               </div>
 
@@ -365,16 +368,20 @@ export default function Cadastro() {
                 value={formData.city}
                 onChange={handleChange}
                 placeholder="Ex: São Paulo - SP"
-                className="block w-full rounded-xl border border-slate-300 py-3 pl-10 pr-3 text-sm text-slate-900 outline-none transition-all placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500"
+                className="block w-full rounded-xl border border-[#0B1B32]/20 bg-white py-3 pl-10 pr-3 text-sm text-[#0B1B32] outline-none transition-all placeholder:text-[#0B1B32]/40 focus:border-[#C89B3C] focus:ring-2 focus:ring-[#C89B3C]/40"
               />
             </div>
           </div>
 
-          <div className="space-y-3 border-t border-slate-100 pt-2">
-            <p className="text-[11px] leading-relaxed text-slate-500">
+          <div className="space-y-3 border-t border-[#0B1B32]/10 pt-3">
+            <p className="text-[11px] leading-relaxed text-[#0B1B32]/65">
               Seus dados serão utilizados para registrar
               o resultado e permitir acompanhamento
-              ministerial, quando aplicável.
+              ministerial, quando aplicável. Veja nossa{" "}
+              <Link href="/privacidade" className="font-bold text-[#8B6A24] underline hover:text-[#0B1B32]">
+                Política de Privacidade
+              </Link>
+              .
             </p>
 
             <button
@@ -382,13 +389,13 @@ export default function Cadastro() {
               onClick={() =>
                 setLgpdChecked((current) => !current)
               }
-              className="group flex select-none items-start gap-3 text-left text-xs font-medium text-slate-700 outline-none"
+              className="group flex select-none items-start gap-3 text-left text-xs font-medium text-[#0B1B32] outline-none"
             >
-              <div className="mt-0.5 shrink-0 text-amber-500">
+              <div className="mt-0.5 shrink-0 text-[#C89B3C]">
                 {lgpdChecked ? (
                   <CheckSquare className="h-5 w-5" />
                 ) : (
-                  <Square className="h-5 w-5 transition-colors group-hover:text-amber-600" />
+                  <Square className="h-5 w-5 transition-colors group-hover:text-[#0B1B32]" />
                 )}
               </div>
 
@@ -402,7 +409,7 @@ export default function Cadastro() {
           <button
             type="submit"
             disabled={loading}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-6 py-4 text-sm font-bold text-white shadow-md shadow-slate-900/10 transition-all hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-75"
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0B1B32] px-6 py-4 text-sm font-extrabold text-white shadow-md shadow-[#0B1B32]/15 transition-all hover:bg-[#13294B] disabled:cursor-not-allowed disabled:opacity-75"
           >
             {loading ? (
               <>

@@ -51,3 +51,5 @@ node_modules/
 .env.*.local
 supabase/.temp/
 supabase/.branches/
+.expo/
+apps/mobile/.expo/

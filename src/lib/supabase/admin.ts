@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createClient } from "@supabase/supabase-js";
+import { validateEnvironmentSecurity } from "@/lib/env";
 
 function getAdminSupabaseConfig() {
   const supabaseUrl =
@@ -15,6 +16,8 @@ function getAdminSupabaseConfig() {
       "NEXT_PUBLIC_SUPABASE_URL e SUPABASE_SECRET_KEY (ou a chave legada SUPABASE_SERVICE_ROLE_KEY) precisam estar configuradas no servidor.",
     );
   }
+
+  validateEnvironmentSecurity(supabaseUrl);
 
   return {
     supabaseUrl,

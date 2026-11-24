@@ -150,9 +150,9 @@ export function AcceptInviteForm({
       <div>
         <label
           htmlFor="inviteDisplayName"
-          className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/50"
+          className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.12em] text-[#0B1B32]/70"
         >
-          <UserRound className="h-4 w-4 text-[#9B7C39]" />
+          <UserRound className="h-4 w-4 text-[#C89B3C]" />
           Nome completo
         </label>
 
@@ -166,7 +166,8 @@ export function AcceptInviteForm({
           }
           maxLength={140}
           required
-          className="mt-2 min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white px-4 text-sm font-semibold text-[#0B1D36] outline-none transition focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20"
+          disabled={isSubmitting}
+          className="mt-2 min-h-12 w-full rounded-xl border border-[#0B1B32]/20 bg-white px-4 text-sm font-semibold text-[#0B1B32] outline-none transition focus:border-[#C89B3C] focus:ring-2 focus:ring-[#C89B3C]/25 disabled:opacity-60"
         />
       </div>
 
@@ -175,9 +176,9 @@ export function AcceptInviteForm({
           <div>
             <label
               htmlFor="invitePassword"
-              className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/50"
+              className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.12em] text-[#0B1B32]/70"
             >
-              <LockKeyhole className="h-4 w-4 text-[#9B7C39]" />
+              <LockKeyhole className="h-4 w-4 text-[#C89B3C]" />
               Criar senha
             </label>
 
@@ -188,8 +189,9 @@ export function AcceptInviteForm({
               onChange={(event) => setPassword(event.target.value)}
               minLength={8}
               required
+              disabled={isSubmitting}
               autoComplete="new-password"
-              className="mt-2 min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white px-4 text-sm font-semibold text-[#0B1D36] outline-none transition focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20"
+              className="mt-2 min-h-12 w-full rounded-xl border border-[#0B1B32]/20 bg-white px-4 text-sm font-semibold text-[#0B1B32] outline-none transition focus:border-[#C89B3C] focus:ring-2 focus:ring-[#C89B3C]/25 disabled:opacity-60"
               placeholder="Mínimo de 8 caracteres"
             />
           </div>
@@ -197,7 +199,7 @@ export function AcceptInviteForm({
           <div>
             <label
               htmlFor="invitePasswordConfirmation"
-              className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/50"
+              className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#0B1B32]/70"
             >
               Confirmar senha
             </label>
@@ -209,8 +211,9 @@ export function AcceptInviteForm({
               onChange={(event) => setPasswordConfirmation(event.target.value)}
               minLength={8}
               required
+              disabled={isSubmitting}
               autoComplete="new-password"
-              className="mt-2 min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white px-4 text-sm font-semibold text-[#0B1D36] outline-none transition focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20"
+              className="mt-2 min-h-12 w-full rounded-xl border border-[#0B1B32]/20 bg-white px-4 text-sm font-semibold text-[#0B1B32] outline-none transition focus:border-[#C89B3C] focus:ring-2 focus:ring-[#C89B3C]/25 disabled:opacity-60"
             />
           </div>
         </>

@@ -1,9 +1,29 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
-import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
+import {
+  resolveCurrentChurchContext,
+  type CurrentChurchContextResult,
+} from "@/lib/auth/require-current-church-context";
+import {
+  completeMilestoneServerFallback,
+  sanitizePostRpcSpiritualGiftsPointer,
+} from "@/lib/journey/independent-milestone-lifecycle";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+
+export type CompleteMilestoneDependencies = {
+  supabaseClient?: {
+    rpc: (
+      name: string,
+      params: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  };
+  adminSupabaseClient?: unknown;
+  contextResult?: CurrentChurchContextResult;
+  revalidate?: (path: string) => void;
+};
 
 type CompleteMilestoneBody = {
   personJourneyId?: unknown;
@@ -100,7 +120,10 @@ function getSafeDatabaseError(message: string): {
   };
 }
 
-export async function POST(request: NextRequest) {
+export async function handleCompleteMilestone(
+  request: NextRequest,
+  deps: CompleteMilestoneDependencies = {},
+) {
   if (!isSameOrigin(request)) {
     return NextResponse.json(
       {
@@ -155,10 +178,16 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const supabase = await createServerSupabaseClient();
+  const client = deps.supabaseClient ?? (await createServerSupabaseClient());
+  const supabase = client as Parameters<typeof resolveCurrentChurchContext>[0] & {
+    rpc: (
+      name: string,
+      params: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  };
 
   const contextResult =
-    await resolveCurrentChurchContext(supabase);
+    deps.contextResult ?? (await resolveCurrentChurchContext(supabase));
 
   if (!contextResult.ok) {
     return NextResponse.json(
@@ -173,12 +202,116 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // REGRA CRÍTICA P0: Bloqueio estrito no servidor para conclusão manual do Teste de Dons
+  let targetMilestone: { internal_key?: string; completion_type?: string } | null = null;
+  if (typeof (supabase as any).from === "function") {
+    try {
+      const res = await (supabase as any)
+        .from("journey_milestones")
+        .select("internal_key, completion_type")
+        .eq("id", milestoneId)
+        .maybeSingle();
+      if (!res?.error && res?.data) {
+        targetMilestone = res.data;
+      } else if (res?.error) {
+        const legacyRes = await (supabase as any)
+          .from("journey_milestones")
+          .select("internal_key")
+          .eq("id", milestoneId)
+          .maybeSingle();
+        targetMilestone = legacyRes?.data || null;
+      }
+    } catch {
+      const legacyRes = await (supabase as any)
+        .from("journey_milestones")
+        .select("internal_key")
+        .eq("id", milestoneId)
+        .maybeSingle();
+      targetMilestone = legacyRes?.data || null;
+    }
+  }
+
+  if (
+    targetMilestone?.internal_key === "spiritual_gifts_test" ||
+    targetMilestone?.internal_key === "spiritual_gifts" ||
+    targetMilestone?.internal_key === "descobrir_dons" ||
+    targetMilestone?.completion_type === "spiritual_gifts_test"
+  ) {
+    return NextResponse.json(
+      {
+        message:
+          "O marco Teste de Dons NÃO pode ser concluído manualmente por líderes ou administradores. A conclusão ocorre exclusivamente de forma automática após a finalização legítima do teste pelo membro.",
+      },
+      {
+        status: 400,
+      },
+    );
+  }
+
+  const canUseServerFallback =
+    typeof (supabase as { from?: unknown }).from === "function" ||
+    Boolean(deps.adminSupabaseClient);
+
   const { data, error } = await supabase.rpc("complete_journey_milestone", {
     target_person_journey_id: personJourneyId,
     target_milestone_id: milestoneId,
   });
 
   if (error) {
+    const errMessage = error.message || "";
+    const shouldUseServerFallback =
+      canUseServerFallback &&
+      (errMessage.includes("A etapa informada não é a etapa atual da jornada.") ||
+        errMessage.includes("O tipo de evento de conclusão de etapa não está configurado.") ||
+        errMessage.includes("A etapa informada não foi encontrada na jornada da pessoa.") ||
+        errMessage.toLowerCase().includes("completed_by") ||
+        errMessage.toLowerCase().includes("event_type_id") ||
+        errMessage.toLowerCase().includes("could not find"));
+
+    if (shouldUseServerFallback) {
+      const adminClient = deps.adminSupabaseClient ?? createAdminSupabaseClient();
+      const fallback = await completeMilestoneServerFallback({
+        churchId: contextResult.context.churchId,
+        authUserId: contextResult.context.authUserId,
+        role: contextResult.context.role,
+        personJourneyId,
+        milestoneId,
+        adminClient,
+      });
+
+      if (!fallback.ok) {
+        return NextResponse.json(
+          { message: fallback.message },
+          { status: fallback.status },
+        );
+      }
+
+      const revalidate = deps.revalidate ?? revalidatePath;
+      revalidate("/central-pastoral");
+      revalidate("/pessoas");
+      revalidate(`/pessoas/${fallback.personId}`);
+
+      return NextResponse.json(
+        {
+          personJourneyId: fallback.personJourneyId,
+          personId: fallback.personId,
+          completedMilestoneId: fallback.completedMilestoneId,
+          completedMilestoneName: fallback.completedMilestoneName,
+          nextMilestoneId: fallback.nextMilestoneId,
+          nextMilestoneName: fallback.nextMilestoneName,
+          progressPercent: fallback.progressPercent,
+          journeyCompleted: fallback.journeyCompleted,
+          completed: true,
+        },
+        {
+          status: 200,
+          headers: {
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
+
     console.error("Erro ao concluir etapa da jornada.");
 
     const safeError = getSafeDatabaseError(error.message);
@@ -212,9 +345,24 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  revalidatePath("/central-pastoral");
-  revalidatePath("/pessoas");
-  revalidatePath(`/pessoas/${row.person_id}`);
+  let resolvedNextMilestoneId = row.next_milestone_id;
+  let resolvedNextMilestoneName = row.next_milestone_name;
+  if (canUseServerFallback) {
+    const adjusted = await sanitizePostRpcSpiritualGiftsPointer(
+      deps.adminSupabaseClient ?? createAdminSupabaseClient(),
+      contextResult.context.churchId,
+      row.person_journey_id,
+    );
+    if (adjusted) {
+      resolvedNextMilestoneId = adjusted.nextMilestoneId;
+      resolvedNextMilestoneName = adjusted.nextMilestoneName;
+    }
+  }
+
+  const revalidate = deps.revalidate ?? revalidatePath;
+  revalidate("/central-pastoral");
+  revalidate("/pessoas");
+  revalidate(`/pessoas/${row.person_id}`);
 
   return NextResponse.json(
     {
@@ -222,8 +370,8 @@ export async function POST(request: NextRequest) {
       personId: row.person_id,
       completedMilestoneId: row.completed_milestone_id,
       completedMilestoneName: row.completed_milestone_name,
-      nextMilestoneId: row.next_milestone_id,
-      nextMilestoneName: row.next_milestone_name,
+      nextMilestoneId: resolvedNextMilestoneId,
+      nextMilestoneName: resolvedNextMilestoneName,
       progressPercent: Number(row.progress_percent ?? 0),
       journeyCompleted: row.journey_completed,
       completed: true,
@@ -235,4 +383,8 @@ export async function POST(request: NextRequest) {
       },
     },
   );
+}
+
+export async function POST(request: NextRequest) {
+  return handleCompleteMilestone(request);
 }

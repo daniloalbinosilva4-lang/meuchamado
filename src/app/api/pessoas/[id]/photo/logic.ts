@@ -7,6 +7,9 @@ import crypto from "crypto";
 
 export interface PhotoRequest {
   json: () => Promise<unknown>;
+  headers?: {
+    get: (name: string) => string | null;
+  };
 }
 
 export interface MinimalSupabaseDbChain {
@@ -34,7 +37,26 @@ export interface MinimalSupabaseClient {
   };
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UUID_EXT_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/i;
+
+function isSameOrigin(request: PhotoRequest): boolean {
+  if (!request.headers) return true;
+  const origin = request.headers.get("origin");
+  const host =
+    request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ??
+    request.headers.get("host");
+
+  if (!origin) return true;
+  if (!host) return false;
+
+  try {
+    const originHost = new URL(origin).host;
+    return originHost === host;
+  } catch {
+    return false;
+  }
+}
 
 async function decodeAndValidateImage(buffer: ArrayBuffer): Promise<'jpg' | 'png' | 'webp' | null> {
   try {
@@ -161,7 +183,15 @@ export async function executePrepareLogic(
   injectedContext: CurrentChurchContextResult | null
 ) {
   try {
+    if (!isSameOrigin(request)) {
+      return NextResponse.json({ message: "Origem não permitida." }, { status: 403 });
+    }
+
     const { id } = params;
+    if (!id || !UUID_REGEX.test(id)) {
+      return NextResponse.json({ message: "Identificador de pessoa inválido." }, { status: 400 });
+    }
+
     const rawBody = await request.json().catch(() => ({}));
     if (typeof rawBody !== "object" || rawBody === null) {
       return NextResponse.json({ message: "Corpo da requisição inválido." }, { status: 400 });
@@ -182,6 +212,12 @@ export async function executePrepareLogic(
         { message: contextResult.reason === "unauthenticated" ? "Sessão expirada." : "Sem permissão." },
         { status: contextResult.reason === "unauthenticated" ? 401 : 403 }
       );
+    }
+
+    const { context } = contextResult;
+    const canManagePerson = ["owner", "administrator", "pastor"].includes(context.role) || (context.personId !== null && context.personId === id);
+    if (!canManagePerson) {
+      return NextResponse.json({ message: "Você não possui permissão para editar pessoas." }, { status: 403 });
     }
 
     const { data: filePath, error } = await supabase.rpc('prepare_profile_photo_upload', {
@@ -210,7 +246,15 @@ export async function executePostLogic(
   let supabase = injectedSupabase;
 
   try {
+    if (!isSameOrigin(request)) {
+      return NextResponse.json({ message: "Origem não permitida." }, { status: 403 });
+    }
+
     const { id } = params;
+    if (!id || !UUID_REGEX.test(id)) {
+      return NextResponse.json({ message: "Identificador de pessoa inválido." }, { status: 400 });
+    }
+
     const rawBody = await request.json().catch(() => ({}));
     if (typeof rawBody !== "object" || rawBody === null) {
       return NextResponse.json({ message: "Corpo da requisição inválido." }, { status: 400 });
@@ -241,7 +285,7 @@ export async function executePostLogic(
     }
 
     const { context } = contextResult;
-    const canManagePerson = ["owner", "administrator", "pastor"].includes(context.role);
+    const canManagePerson = ["owner", "administrator", "pastor"].includes(context.role) || (context.personId !== null && context.personId === id);
     if (!canManagePerson) {
       return NextResponse.json({ message: "Você não possui permissão para editar pessoas." }, { status: 403 });
     }
@@ -251,6 +295,10 @@ export async function executePostLogic(
       if (typeof orphanedPhotoUrl !== "string") return NextResponse.json({ message: "Caminho órfão inválido." }, { status: 400 });
       if (!orphanedPhotoUrl.startsWith(`${context.churchId}/${id}/`)) {
         return NextResponse.json({ message: "Não é permitido limpar arquivos de outra pessoa/igreja." }, { status: 403 });
+      }
+      const orphanRegex = new RegExp(`^${context.churchId}/${id}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp)$`, 'i');
+      if (!orphanRegex.test(orphanedPhotoUrl)) {
+        return NextResponse.json({ message: "Caminho do arquivo órfão inválido." }, { status: 400 });
       }
       const { data: pCheck } = await supabase.from("people").select("photo_url").eq("id", id).maybeSingle();
       if (pCheck?.photo_url === orphanedPhotoUrl) {
@@ -271,6 +319,13 @@ export async function executePostLogic(
     // UPLOAD REGULAR
     if (!filePath || typeof filePath !== "string") {
       return NextResponse.json({ message: "Caminho do arquivo inválido." }, { status: 400 });
+    }
+
+    if (expectedPhotoUrl !== null) {
+      const expectedRegex = new RegExp(`^${context.churchId}/${id}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp)$`, 'i');
+      if (!expectedRegex.test(expectedPhotoUrl)) {
+        return NextResponse.json({ message: "Caminho da foto esperada possui formato inválido." }, { status: 400 });
+      }
     }
 
     const pathParts = filePath.split("/");
@@ -372,7 +427,15 @@ export async function executeDeleteLogic(
   injectedContext: CurrentChurchContextResult | null
 ) {
   try {
+    if (!isSameOrigin(request)) {
+      return NextResponse.json({ message: "Origem não permitida." }, { status: 403 });
+    }
+
     const { id } = params;
+    if (!id || !UUID_REGEX.test(id)) {
+      return NextResponse.json({ message: "Identificador de pessoa inválido." }, { status: 400 });
+    }
+
     const rawBody = await request.json().catch(() => ({}));
     if (typeof rawBody !== "object" || rawBody === null) {
       return NextResponse.json({ message: "Corpo da requisição inválido." }, { status: 400 });
@@ -397,9 +460,14 @@ export async function executeDeleteLogic(
     }
 
     const { context } = contextResult;
-    const canManagePerson = ["owner", "administrator", "pastor"].includes(context.role);
+    const canManagePerson = ["owner", "administrator", "pastor"].includes(context.role) || (context.personId !== null && context.personId === id);
     if (!canManagePerson) {
       return NextResponse.json({ message: "Você não possui permissão para editar pessoas." }, { status: 403 });
+    }
+
+    const expectedRegex = new RegExp(`^${context.churchId}/${id}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp)$`, 'i');
+    if (!expectedRegex.test(expectedPhotoUrl)) {
+      return NextResponse.json({ message: "Caminho da foto esperada inválido ou não pertence a esta pessoa." }, { status: 400 });
     }
 
     const { error: rpcError } = await supabase.rpc('remove_profile_photo', {

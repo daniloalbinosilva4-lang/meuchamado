@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
@@ -52,6 +52,8 @@ function getRoleLabel(role: string): string {
     leader: "Líder",
     discipler: "Discipulador",
     cell_leader: "Líder de Life",
+    life_leader: "Líder de Life",
+    caregiver: "Cuidador Aprovado",
   };
 
   return labels[role] ?? role;
@@ -71,6 +73,10 @@ export function ResponsibleLeaderManager({
     useState(
       currentResponsibleMembershipId ?? "",
     );
+
+  useEffect(() => {
+    setSelectedMembershipId(currentResponsibleMembershipId ?? "");
+  }, [currentResponsibleMembershipId]);
 
   const [isSubmitting, setIsSubmitting] =
     useState(false);
@@ -100,19 +106,6 @@ export function ResponsibleLeaderManager({
 
   async function handleSave() {
     if (!hasChanged) {
-      return;
-    }
-
-    const confirmationMessage =
-      selectedLeader
-        ? `Definir ${selectedLeader.name} como responsável por esta jornada?`
-        : "Remover o responsável atual desta jornada?";
-
-    if (
-      !window.confirm(
-        confirmationMessage,
-      )
-    ) {
       return;
     }
 
@@ -180,9 +173,9 @@ export function ResponsibleLeaderManager({
 
   if (!canManage) {
     return (
-      <div className="rounded-2xl border border-[#122B4A]/10 bg-[#F6F2E9] p-5">
+      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
         <p className="text-xs font-extrabold uppercase tracking-[0.13em] text-[#122B4A]/45">
-          Líder responsável
+          Discipulador / Líder responsável
         </p>
 
         <p className="mt-2 font-black text-[#0B1D36]">
@@ -190,16 +183,14 @@ export function ResponsibleLeaderManager({
         </p>
 
         <p className="mt-2 text-xs leading-5 text-[#122B4A]/55">
-          Somente proprietários,
-          administradores e pastores podem
-          alterar esta atribuição.
+          Somente proprietários, administradores, pastores e líderes podem alterar esta atribuição.
         </p>
       </div>
     );
   }
 
   return (
-    <div className="rounded-2xl border border-[#122B4A]/10 bg-[#F6F2E9] p-5">
+    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
       <div className="flex items-start gap-3">
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#122B4A] text-white">
           <UserRoundCheck className="h-5 w-5" />
@@ -283,7 +274,7 @@ export function ResponsibleLeaderManager({
         )}
       </Button>
 
-      <div className="mt-4 flex items-start gap-3 rounded-xl border border-[#122B4A]/10 bg-[#FFFCF7] px-4 py-3">
+      <div className="mt-4 flex items-start gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#9B7C39]" />
 
         <p className="text-xs leading-5 text-[#122B4A]/60">

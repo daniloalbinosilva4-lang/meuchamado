@@ -1,9 +1,23 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
-import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
+import {
+  resolveCurrentChurchContext,
+  type CurrentChurchContextResult,
+} from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+
+export type CreateNextStepDependencies = {
+  supabaseClient?: {
+    rpc: (
+      name: string,
+      params: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  };
+  contextResult?: CurrentChurchContextResult;
+  revalidate?: (path: string) => void;
+};
 
 type CreateNextStepBody = {
   personId?: unknown;
@@ -14,6 +28,8 @@ type CreateNextStepBody = {
   dueAt?: unknown;
   responsiblePersonId?: unknown;
   clientRequestId?: unknown;
+  milestoneId?: unknown;
+  actionKey?: unknown;
 };
 
 type CreatedNextStepRow = {
@@ -78,6 +94,7 @@ function getSafeDatabaseError(message: string): {
     "A pessoa não foi encontrada ou está arquivada.",
     "O responsável não pertence à mesma igreja.",
     "O responsável selecionado não é um usuário interno ativo desta igreja.",
+    "Identificador da solicitação não informado.",
   ];
 
   const knownError = knownErrors.find((item) =>
@@ -114,7 +131,10 @@ function getSafeDatabaseError(message: string): {
   };
 }
 
-export async function POST(request: NextRequest) {
+export async function handleCreateNextStep(
+  request: NextRequest,
+  deps: CreateNextStepDependencies = {},
+) {
   if (!isSameOrigin(request)) {
     return NextResponse.json(
       {
@@ -254,10 +274,16 @@ export async function POST(request: NextRequest) {
     dueAt = parsedDate.toISOString();
   }
 
-  const supabase = await createServerSupabaseClient();
+  const client = deps.supabaseClient ?? (await createServerSupabaseClient());
+  const supabase = client as Parameters<typeof resolveCurrentChurchContext>[0] & {
+    rpc: (
+      name: string,
+      params: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  };
 
   const contextResult =
-    await resolveCurrentChurchContext(supabase);
+    deps.contextResult ?? (await resolveCurrentChurchContext(supabase));
 
   if (!contextResult.ok) {
     return NextResponse.json(
@@ -272,8 +298,21 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { data, error } = await supabase.rpc(
-    "create_manual_next_step",
+  const milestoneId =
+    typeof body.milestoneId === "string" && isValidUuid(body.milestoneId)
+      ? body.milestoneId
+      : null;
+
+  const actionKey =
+    typeof body.actionKey === "string" && body.actionKey.trim()
+      ? body.actionKey.trim()
+      : null;
+
+  let data: unknown;
+  let error: { message: string } | null = null;
+
+  const v2Res = await supabase.rpc(
+    "create_manual_next_step_v2",
     {
       target_person_id: personId,
       step_title: title,
@@ -284,8 +323,39 @@ export async function POST(request: NextRequest) {
       step_due_at: dueAt,
       target_responsible_person_id:
         responsiblePersonId || null,
+      target_milestone_id: milestoneId || null,
+      target_action_key: actionKey || null,
     },
   );
+
+  data = v2Res.data;
+  error = v2Res.error;
+
+  // Fallback para RPC legada de 8 parâmetros caso a v2 não exista no schema local
+  if (
+    error &&
+    (error.message.includes("Could not find the function") ||
+      error.message.includes("does not exist") ||
+      (error as any).code === "42883" ||
+      (error as any).code === "PGRST202")
+  ) {
+    const legacyRes = await supabase.rpc(
+      "create_manual_next_step",
+      {
+        target_person_id: personId,
+        step_title: title,
+        client_request_id: clientRequestId,
+        step_description: description || null,
+        step_reason: reason || null,
+        step_priority: priority,
+        step_due_at: dueAt,
+        target_responsible_person_id:
+          responsiblePersonId || null,
+      },
+    );
+    data = legacyRes.data;
+    error = legacyRes.error;
+  }
 
   if (error) {
     console.error("Erro ao criar próximo passo.");
@@ -314,8 +384,7 @@ export async function POST(request: NextRequest) {
   ) {
     return NextResponse.json(
       {
-        message:
-          "O próximo passo não foi confirmado pelo servidor.",
+        message: "O próximo passo não foi confirmado pelo servidor.",
       },
       {
         status: 500,
@@ -323,11 +392,12 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  revalidatePath("/central-pastoral");
-  revalidatePath("/pessoas");
-  revalidatePath(
-    `/pessoas/${row.person_id}`,
-  );
+  // Sem reconciliação por UPDATE secundário: a criação na v2 já é atômica e definitiva
+
+  const revalidate = deps.revalidate ?? revalidatePath;
+  revalidate("/central-pastoral");
+  revalidate("/pessoas");
+  revalidate(`/pessoas/${row.person_id}`);
 
   return NextResponse.json(
     {
@@ -342,4 +412,8 @@ export async function POST(request: NextRequest) {
       },
     },
   );
+}
+
+export async function POST(request: NextRequest) {
+  return handleCreateNextStep(request);
 }

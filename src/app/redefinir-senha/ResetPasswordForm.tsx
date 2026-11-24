@@ -46,14 +46,14 @@ export function ResetPasswordForm() {
   return (
     <form onSubmit={handleSubmit} className="mt-7 space-y-5">
       <div>
-        <label htmlFor="newPassword" className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/50">
-          <LockKeyhole className="h-4 w-4 text-[#9B7C39]" /> Nova senha
+        <label htmlFor="newPassword" className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.12em] text-[#0B1B32]/70">
+          <LockKeyhole className="h-4 w-4 text-[#C89B3C]" /> Nova senha
         </label>
-        <input id="newPassword" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white px-4 text-sm font-semibold outline-none focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20" />
+        <input id="newPassword" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-[#0B1B32]/20 bg-white px-4 text-sm font-semibold text-[#0B1B32] outline-none focus:border-[#C89B3C] focus:ring-2 focus:ring-[#C89B3C]/25" />
       </div>
       <div>
-        <label htmlFor="newPasswordConfirmation" className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#122B4A]/50">Confirmar nova senha</label>
-        <input id="newPasswordConfirmation" type="password" autoComplete="new-password" minLength={8} required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-[#122B4A]/15 bg-white px-4 text-sm font-semibold outline-none focus:border-[#C4A35A] focus:ring-2 focus:ring-[#C4A35A]/20" />
+        <label htmlFor="newPasswordConfirmation" className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#0B1B32]/70">Confirmar nova senha</label>
+        <input id="newPasswordConfirmation" type="password" autoComplete="new-password" minLength={8} required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-[#0B1B32]/20 bg-white px-4 text-sm font-semibold text-[#0B1B32] outline-none focus:border-[#C89B3C] focus:ring-2 focus:ring-[#C89B3C]/25" />
       </div>
       {message && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{message}</div>}
       <Button type="submit" fullWidth disabled={submitting}>

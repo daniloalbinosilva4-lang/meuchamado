@@ -177,9 +177,9 @@ function calculateResults(
 
 function TestInitializationPlaceholder() {
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-2xl flex-1 items-center justify-center px-4 py-6 sm:px-6">
+    <div className="mx-auto flex min-h-screen w-full max-w-2xl flex-1 items-center justify-center bg-[#F7F2E8] px-4 py-6 sm:px-6">
       <Loader2
-        className="h-6 w-6 animate-spin text-amber-600"
+        className="h-6 w-6 animate-spin text-[#C89B3C]"
         aria-label="Carregando teste"
       />
     </div>
@@ -457,144 +457,146 @@ function TestContent({
   ];
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-2xl flex-1 flex-col justify-between px-4 py-6 sm:px-6">
-      <header className="flex items-center justify-between border-b border-slate-200 pb-4">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-amber-400">
-            <Compass className="h-5 w-5" />
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#F7F2E8] text-[#0B1B32]">
+      <div className="mx-auto flex min-h-screen w-full max-w-2xl flex-1 flex-col justify-between px-4 py-6 sm:px-6">
+        <header className="flex items-center justify-between border-b border-[#0B1B32]/12 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0B1B32] text-[#C89B3C]">
+              <Compass className="h-5 w-5" />
+            </div>
+
+            <span className="text-sm font-extrabold text-[#0B1B32]">
+              Meu Chamado
+            </span>
           </div>
 
-          <span className="text-sm font-extrabold text-slate-900">
-            Meu Chamado
-          </span>
-        </div>
-
-        <div className="text-right">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-            Progresso
-          </span>
-
-          <p className="text-sm font-black text-slate-900">
-            Pergunta {currentIdx + 1} de{" "}
-            {QUESTIONS.length}
-          </p>
-        </div>
-      </header>
-
-      <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-slate-200">
-        <div
-          className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-600 transition-all duration-300"
-          style={{
-            width: `${progressPercent}%`,
-          }}
-        />
-      </div>
-
-      <main className="my-auto py-8">
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm transition-all duration-300 sm:p-10">
-          <div className="mb-8 text-center sm:text-left">
-            <span className="text-xs font-bold uppercase tracking-wider text-amber-600">
-              Declaração
+          <div className="text-right">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#0B1B32]/60">
+              Progresso
             </span>
 
-            <h2 className="mt-2 text-xl font-black leading-snug text-slate-900 sm:text-2xl">
-              {currentQuestion.text}
-            </h2>
+            <p className="text-sm font-black text-[#0B1B32]">
+              Pergunta {currentIdx + 1} de{" "}
+              {QUESTIONS.length}
+            </p>
           </div>
+        </header>
 
-          <div className="space-y-3">
-            {options.map((option) => {
-              const isSelected =
-                selectedAnswer === option.score;
+        <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-[#0B1B32]/10">
+          <div
+            className="h-full rounded-full bg-[#C89B3C] transition-all duration-300"
+            style={{
+              width: `${progressPercent}%`,
+            }}
+          />
+        </div>
 
-              return (
-                <button
-                  key={option.score}
-                  type="button"
-                  onClick={() =>
-                    handleSelectOption(
-                      option.score,
-                    )
-                  }
-                  className={`group flex w-full items-center justify-between rounded-xl border-2 p-4 text-left transition-all ${
-                    isSelected
-                      ? "border-amber-500 bg-amber-50/50 shadow-sm"
-                      : "border-slate-200 hover:border-slate-300 hover:bg-slate-50/50"
-                  }`}
-                >
-                  <div className="flex flex-col pr-4">
-                    <span
-                      className={`text-base font-bold transition-colors ${
-                        isSelected
-                          ? "text-slate-900"
-                          : "text-slate-700"
-                      }`}
-                    >
-                      {option.label}
-                    </span>
+        <main className="my-auto py-8">
+          <div className="rounded-2xl border border-[#0B1B32]/12 bg-[#FFFCF7] p-6 shadow-sm transition-all duration-300 sm:p-10">
+            <div className="mb-8 text-center sm:text-left">
+              <span className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#8B6A24]">
+                Declaração
+              </span>
 
-                    <span className="mt-0.5 text-xs text-slate-400 transition-colors group-hover:text-slate-500">
-                      {option.description}
-                    </span>
-                  </div>
+              <h2 className="mt-2 text-xl font-black leading-snug text-[#0B1B32] sm:text-2xl">
+                {currentQuestion.text}
+              </h2>
+            </div>
 
-                  <div
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold transition-colors ${
+            <div className="space-y-3">
+              {options.map((option) => {
+                const isSelected =
+                  selectedAnswer === option.score;
+
+                return (
+                  <button
+                    key={option.score}
+                    type="button"
+                    onClick={() =>
+                      handleSelectOption(
+                        option.score,
+                      )
+                    }
+                    className={`group flex w-full items-center justify-between rounded-xl border-2 p-4 text-left transition-all ${
                       isSelected
-                        ? "border-amber-500 bg-amber-500 text-slate-950"
-                        : "border-slate-300 group-hover:border-slate-400"
+                        ? "border-[#C89B3C] bg-[#C89B3C]/12 shadow-sm"
+                        : "border-[#0B1B32]/12 bg-white hover:border-[#0B1B32]/30 hover:bg-[#F7F2E8]/60"
                     }`}
                   >
-                    {isSelected && "✓"}
-                  </div>
-                </button>
-              );
-            })}
+                    <div className="flex flex-col pr-4">
+                      <span
+                        className={`text-base font-bold transition-colors ${
+                          isSelected
+                            ? "text-[#0B1B32]"
+                            : "text-[#0B1B32]/85"
+                        }`}
+                      >
+                        {option.label}
+                      </span>
+
+                      <span className="mt-0.5 text-xs text-[#0B1B32]/60 transition-colors group-hover:text-[#0B1B32]/75">
+                        {option.description}
+                      </span>
+                    </div>
+
+                    <div
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold transition-colors ${
+                        isSelected
+                          ? "border-[#C89B3C] bg-[#C89B3C] text-[#0B1B32]"
+                          : "border-[#0B1B32]/25 group-hover:border-[#0B1B32]/45"
+                      }`}
+                    >
+                      {isSelected && "✓"}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      </main>
+        </main>
 
-      <footer className="flex items-center justify-between gap-4 border-t border-slate-200 pt-6">
-        <button
-          type="button"
-          onClick={handleBack}
-          disabled={
-            currentIdx === 0 || loading
-          }
-          className="flex items-center gap-2 rounded-xl border border-slate-300 px-5 py-3 text-sm font-bold text-slate-700 transition-all hover:bg-slate-100 disabled:opacity-50 disabled:hover:bg-transparent"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Voltar
-        </button>
+        <footer className="flex items-center justify-between gap-4 border-t border-[#0B1B32]/12 pt-6">
+          <button
+            type="button"
+            onClick={handleBack}
+            disabled={
+              currentIdx === 0 || loading
+            }
+            className="flex min-h-11 items-center gap-2 rounded-xl border border-[#0B1B32]/20 bg-[#FFFCF7] px-5 py-3 text-sm font-bold text-[#0B1B32] transition-all hover:bg-white disabled:opacity-45"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Voltar
+          </button>
 
-        <button
-          type="button"
-          onClick={handleNext}
-          disabled={
-            selectedAnswer === undefined ||
-            loading
-          }
-          className="flex items-center gap-2 rounded-xl bg-slate-900 px-6 py-3 text-sm font-bold text-white shadow-sm transition-all hover:bg-slate-800 disabled:opacity-50"
-        >
-          {loading ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Processando...
-            </>
-          ) : currentIdx ===
-            QUESTIONS.length - 1 ? (
-            <>
-              <Save className="h-4 w-4" />
-              Finalizar Teste
-            </>
-          ) : (
-            <>
-              Próxima
-              <ArrowRight className="h-4 w-4" />
-            </>
-          )}
-        </button>
-      </footer>
+          <button
+            type="button"
+            onClick={handleNext}
+            disabled={
+              selectedAnswer === undefined ||
+              loading
+            }
+            className="flex min-h-11 items-center gap-2 rounded-xl bg-[#0B1B32] px-6 py-3 text-sm font-extrabold text-white shadow-sm transition-all hover:bg-[#13294B] disabled:opacity-45"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Processando...
+              </>
+            ) : currentIdx ===
+              QUESTIONS.length - 1 ? (
+              <>
+                <Save className="h-4 w-4 text-[#C89B3C]" />
+                Finalizar Teste
+              </>
+            ) : (
+              <>
+                Próxima
+                <ArrowRight className="h-4 w-4 text-[#C89B3C]" />
+              </>
+            )}
+          </button>
+        </footer>
+      </div>
     </div>
   );
 }

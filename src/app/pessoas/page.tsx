@@ -14,9 +14,14 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { AuthenticatedShell } from "@/components/layout/AuthenticatedShell";
 import { AvatarFallback } from "@/components/ui/AvatarFallback";
 import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getChurchJourneyMilestones } from "@/lib/journey/church-journey-service";
+import { CreatePersonModal } from "./CreatePersonModal";
+
+export const dynamic = "force-dynamic";
 
 type PeoplePageProps = {
   searchParams: Promise<{
@@ -182,22 +187,35 @@ export default async function PeoplePage({
   }
 
   const { context } = contextResult;
-  const peopleQuery = supabase
-    .from("people")
-    .select(
-      "id, full_name, email, phone, situation, city, created_at, photo_url",
-    )
-    .eq("church_id", context.churchId)
-    .neq("situation", "archived");
 
-  const { data: peopleData, error: peopleError } =
-    await peopleQuery.order("full_name", {
-      ascending: true,
-    });
+  // Stage 1: Parallel fetch of people and church-wide journey metadata
+  const [peopleResult, initialMilestonesResult, initialEventTypesResult] = await Promise.all([
+    supabase
+      .from("people")
+      .select(
+        "id, full_name, email, phone, situation, city, created_at, photo_url",
+      )
+      .eq("church_id", context.churchId)
+      .neq("situation", "archived")
+      .order("full_name", {
+        ascending: true,
+      }),
+
+    getChurchJourneyMilestones(supabase, context.churchId, { includeArchived: true })
+      .then((data) => ({ data, error: null }))
+      .catch((error) => ({ data: [] as any[], error })),
+
+    supabase
+      .from("journey_event_types")
+      .select("id, internal_key")
+      .eq("is_active", true),
+  ]);
+
+  const { data: peopleData, error: peopleError } = peopleResult;
 
   if (peopleError) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#F6F2E9] px-5">
+      <main className="flex min-h-screen items-center justify-center bg-[#F8FAFC] px-5">
         <Card className="max-w-xl text-center">
           <h1 className="text-2xl font-black text-[#0B1D36]">
             Não foi possível carregar as pessoas.
@@ -221,27 +239,25 @@ export default async function PeoplePage({
   const pathsToSign = Array.from(new Set(people.map(p => p.photo_url).filter((url): url is string => Boolean(url))));
   const signedUrlsMap = new Map<string, string>();
 
-  if (pathsToSign.length > 0) {
-    const { data: signedUrlsData } = await supabase.storage.from("profile-photos").createSignedUrls(pathsToSign, 3600);
-    if (signedUrlsData) {
-      signedUrlsData.forEach(item => {
-        if (!item.error && item.signedUrl && item.path) {
-           signedUrlsMap.set(item.path, item.signedUrl);
-        }
-      });
-    }
-  }
-
   let journeys: JourneyRow[] = [];
   let events: EventRow[] = [];
   let nextSteps: NextStepRow[] = [];
+  const milestones: MilestoneRow[] = (initialMilestonesResult.data ?? []) as MilestoneRow[];
+  const eventTypes: EventTypeRow[] = (initialEventTypesResult.data ?? []) as EventTypeRow[];
+  const peopleWithGiftTest = new Set<string>();
 
   if (personIds.length > 0) {
     const [
+      signedUrlsResult,
       journeysResult,
       eventsResult,
       nextStepsResult,
+      resultsData,
     ] = await Promise.all([
+      pathsToSign.length > 0
+        ? supabase.storage.from("profile-photos").createSignedUrls(pathsToSign, 3600)
+        : Promise.resolve({ data: [] }),
+
       supabase
         .from("person_journeys")
         .select(
@@ -270,44 +286,31 @@ export default async function PeoplePage({
         .in("person_id", personIds)
         .in("status", ["pending", "in_progress"])
         .order("created_at", { ascending: false }),
+
+      supabase
+        .from("results")
+        .select("person_id")
+        .eq("church_id", context.churchId)
+        .in("person_id", personIds),
     ]);
+
+    if (signedUrlsResult.data) {
+      signedUrlsResult.data.forEach(item => {
+        if (!item.error && item.signedUrl && item.path) {
+          signedUrlsMap.set(item.path, item.signedUrl);
+        }
+      });
+    }
 
     journeys = journeysResult.data ?? [];
     events = eventsResult.data ?? [];
     nextSteps = nextStepsResult.data ?? [];
-  }
 
-  const milestoneIds = Array.from(
-    new Set(
-      journeys
-        .map((journey) => journey.current_milestone_id)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  );
-
-  const eventTypeIds = Array.from(
-    new Set(events.map((event) => event.event_type_id)),
-  );
-
-  let milestones: MilestoneRow[] = [];
-  let eventTypes: EventTypeRow[] = [];
-
-  if (milestoneIds.length > 0) {
-    const { data } = await supabase
-      .from("journey_milestones")
-      .select("id, display_name")
-      .in("id", milestoneIds);
-
-    milestones = (data ?? []) as MilestoneRow[];
-  }
-
-  if (eventTypeIds.length > 0) {
-    const { data } = await supabase
-      .from("journey_event_types")
-      .select("id, internal_key")
-      .in("id", eventTypeIds);
-
-    eventTypes = (data ?? []) as EventTypeRow[];
+    (resultsData.data ?? []).forEach((r: { person_id: string }) => {
+      if (r.person_id) {
+        peopleWithGiftTest.add(r.person_id);
+      }
+    });
   }
 
   const milestoneById = new Map(
@@ -333,7 +336,6 @@ export default async function PeoplePage({
   });
 
   const latestEventByPerson = new Map<string, EventRow>();
-  const peopleWithGiftTest = new Set<string>();
 
   events.forEach((event) => {
     if (!latestEventByPerson.has(event.person_id)) {
@@ -463,8 +465,9 @@ export default async function PeoplePage({
   });
 
   return (
-    <main className="min-h-screen bg-[#F6F2E9] text-[#122B4A]">
-      <header className="border-b border-[#122B4A]/10 bg-[#FFFCF7]">
+    <AuthenticatedShell role={context.role} userName={context.displayName}>
+      <main className="min-h-screen bg-[#F8FAFC] text-[#122B4A]">
+      <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex min-h-20 max-w-7xl items-center justify-between gap-5 px-4 sm:px-6 lg:px-8">
           <div>
             <Link
@@ -502,32 +505,53 @@ export default async function PeoplePage({
             </p>
           </div>
 
-          <Card className="min-w-[260px]">
-            <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#122B4A] text-white">
-                <Users className="h-6 w-6" />
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+            <CreatePersonModal
+              journeyMilestones={(
+                (initialMilestonesResult.data ?? []) as Array<{
+                  id: string;
+                  display_name: string;
+                  internal_key: string;
+                  completion_type?: string | null;
+                  is_archived?: boolean;
+                  is_active?: boolean;
+                }>
+              )
+                .filter((m) => !m.is_archived && m.is_active !== false)
+                .map((m) => ({
+                  id: m.id,
+                  name: m.display_name,
+                  internalKey: m.internal_key,
+                  completionType: m.completion_type ?? null,
+                }))}
+            />
+            <Card className="min-w-[260px]">
+              <div className="flex items-center gap-4">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#122B4A] text-white">
+                  <Users className="h-6 w-6" />
+                </div>
+
+                <div>
+                  <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-[#122B4A]/45">
+                    Pessoas encontradas
+                  </p>
+
+                  <p className="mt-1 text-3xl font-black text-[#0B1D36]">
+                    {filteredItems.length}
+                  </p>
+
+                  <p className="mt-1 text-xs font-semibold text-[#122B4A]/45">
+                    {items.length} no total
+                  </p>
+                </div>
               </div>
-
-              <div>
-                <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-[#122B4A]/45">
-                  Pessoas encontradas
-                </p>
-
-                <p className="mt-1 text-3xl font-black text-[#0B1D36]">
-                  {filteredItems.length}
-                </p>
-
-                <p className="mt-1 text-xs font-semibold text-[#122B4A]/45">
-                  {items.length} no total
-                </p>
-              </div>
-            </div>
-          </Card>
+            </Card>
+          </div>
         </section>
 
         <form
           method="get"
-          className="mt-10 rounded-[20px] border border-[#122B4A]/10 bg-[#FFFCF7] p-5"
+          className="mt-10 rounded-[20px] border border-slate-200 bg-white p-5"
         >
           <div className="grid gap-4 xl:grid-cols-[1fr_220px_210px_230px_auto]">
             <label className="relative block">
@@ -648,13 +672,13 @@ export default async function PeoplePage({
                         </p>
                       </div>
 
-                      <span className="w-fit rounded-full bg-[#F6F2E9] px-3 py-1.5 text-xs font-extrabold text-[#122B4A]/70">
+                      <span className="w-fit rounded-full bg-slate-100 border border-slate-200 px-3 py-1.5 text-xs font-extrabold text-[#122B4A]/75">
                         {person.situation}
                       </span>
                     </div>
 
                     <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                      <div className="rounded-2xl bg-[#F6F2E9] p-4">
+                      <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4">
                         <div className="flex items-center gap-2">
                           <UserRound className="h-4 w-4 text-[#9B7C39]" />
 
@@ -668,7 +692,7 @@ export default async function PeoplePage({
                         </p>
                       </div>
 
-                      <div className="rounded-2xl bg-[#F6F2E9] p-4">
+                      <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4">
                         <div className="flex items-center gap-2">
                           <Clock3 className="h-4 w-4 text-[#9B7C39]" />
 
@@ -683,7 +707,7 @@ export default async function PeoplePage({
                       </div>
                     </div>
 
-                    <div className="mt-3 rounded-2xl border border-[#122B4A]/10 bg-[#F6F2E9] p-4">
+                    <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
                       <div className="flex items-center gap-2">
                         <UserRoundCheck className="h-4 w-4 text-[#9B7C39]" />
 
@@ -760,5 +784,6 @@ export default async function PeoplePage({
         )}
       </div>
     </main>
+    </AuthenticatedShell>
   );
 }

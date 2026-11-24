@@ -6,8 +6,14 @@ import {
   ClipboardCheck,
 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
+import { AuthenticatedShell } from "@/components/layout/AuthenticatedShell";
 import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import {
+  getChurchJourneyMilestones,
+  getChurchSmallGroupTerm,
+} from "@/lib/journey/church-journey-service";
+import { loadEligibleResponsibleCandidates } from "@/lib/caregivers/eligible-responsibles";
 import { NextStepForm } from "./NextStepForm";
 
 type NewNextStepPageProps = {
@@ -82,7 +88,7 @@ export default async function NewNextStepPage({
 
       supabase
         .from("next_steps")
-        .select("id, title, due_at, target_responsible_person_id")
+        .select("id, title, due_at, responsible_person_id")
         .eq("church_id", context.churchId)
         .eq("person_id", id)
         .in("status", ["pending", "in_progress"])
@@ -153,94 +159,18 @@ export default async function NewNextStepPage({
       role: string;
     }>;
 
-  const leaderPersonIds = Array.from(
-    new Set(
-      leaderMemberships.map(
-        (membership) => membership.person_id,
-      ),
-    ),
-  );
-
-  let leaders: LeaderOption[] = [];
-
-  if (leaderPersonIds.length > 0) {
-    const { data: leaderPeopleData } =
-      await supabase
-        .from("people")
-        .select(
-          "id, full_name, preferred_name, situation",
-        )
-        .eq("church_id", context.churchId)
-        .in("id", leaderPersonIds)
-        .neq("situation", "archived");
-
-    const leaderPeopleById = new Map(
-      (leaderPeopleData ?? []).map((leader) => [
-        leader.id,
-        leader,
-      ]),
+  const { candidates: responsibleCandidates } =
+    await loadEligibleResponsibleCandidates(
+      supabase,
+      context.churchId,
+      leaderMemberships,
     );
 
-    const roleWeight: Record<string, number> = {
-      owner: 1,
-      administrator: 2,
-      pastor: 3,
-      leader: 4,
-      discipler: 5,
-      cell_leader: 6,
-    };
-
-    const seenPeople = new Set<string>();
-
-    leaders = [...leaderMemberships]
-      .sort((first, second) => {
-        const roleDifference =
-          (roleWeight[first.role] ?? 99) -
-          (roleWeight[second.role] ?? 99);
-
-        if (roleDifference !== 0) {
-          return roleDifference;
-        }
-
-        const firstName =
-          leaderPeopleById.get(first.person_id)
-            ?.full_name ?? "";
-
-        const secondName =
-          leaderPeopleById.get(second.person_id)
-            ?.full_name ?? "";
-
-        return firstName.localeCompare(
-          secondName,
-          "pt-BR",
-        );
-      })
-      .flatMap((membership) => {
-        if (seenPeople.has(membership.person_id)) {
-          return [];
-        }
-
-        const leader = leaderPeopleById.get(
-          membership.person_id,
-        );
-
-        if (!leader) {
-          return [];
-        }
-
-        seenPeople.add(membership.person_id);
-
-        return [
-          {
-            personId: membership.person_id,
-            name:
-              leader.preferred_name?.trim() ||
-              leader.full_name,
-            role: membership.role,
-          },
-        ];
-      });
-  }
+  const leaders: LeaderOption[] = responsibleCandidates.map((candidate) => ({
+    personId: candidate.personId,
+    name: candidate.fullName,
+    role: candidate.role,
+  }));
 
   const journeyResponsiblePersonId =
     journeyResult.data?.responsible_person_id ??
@@ -262,32 +192,37 @@ export default async function NewNextStepPage({
   let hasBaptismMilestone = false;
 
   if (journeyResult.data?.journey_model_id) {
-    const { data: milestones } = await supabase
-      .from("journey_milestones")
-      .select("id, internal_key")
-      .eq("journey_model_id", journeyResult.data?.journey_model_id)
-      .eq("is_active", true);
+    const milestones = await getChurchJourneyMilestones(supabase, context.churchId, {
+      modelId: journeyResult.data.journey_model_id,
+      includeArchived: false,
+    });
 
-    if (milestones) {
-      const current = milestones.find(m => m.id === journeyResult.data?.current_milestone_id);
+    if (milestones && milestones.length > 0) {
+      const current = milestones.find((m) => m.id === journeyResult.data?.current_milestone_id);
       currentMilestoneInternalKey = current?.internal_key ?? null;
-      hasBaptismMilestone = milestones.some(m => m.internal_key === "baptism");
+      hasBaptismMilestone = milestones.some((m) => m.internal_key === "baptism");
     }
   }
 
-  const ministriesResult = await supabase
-    .from("ministry_memberships")
-    .select("id", { count: "exact", head: true })
-    .eq("person_id", id)
-    .eq("church_id", context.churchId)
-    .eq("status", "active");
+  const [
+    smallGroupTerm,
+    ministriesResult,
+  ] = await Promise.all([
+    getChurchSmallGroupTerm(supabase, context.churchId),
+    supabase
+      .from("ministry_memberships")
+      .select("id", { count: "exact", head: true })
+      .eq("person_id", id)
+      .eq("church_id", context.churchId)
+      .eq("status", "active"),
+  ]);
   const hasMinistries = (ministriesResult.count ?? 0) > 0;
 
   let suggestedTemplateIds: string[] = [];
 
   if (!journeyResult.data) {
-    // If no journey, we do not suggest a journey start action anymore because it's technically a technical dependency to start via Server Action.
-    suggestedTemplateIds = [];
+    // Quando não há jornada iniciada, sugerir ações pastorais avulsas (sem vínculo de marco)
+    suggestedTemplateIds = ["pastoral_contact", "start_discipleship"];
   } else if (currentMilestoneInternalKey === "integration") {
     suggestedTemplateIds = ["invite_integration", "join_life"];
   } else if (currentMilestoneInternalKey === "community_life") {
@@ -305,8 +240,9 @@ export default async function NewNextStepPage({
   }
 
   return (
-    <main className="min-h-screen bg-[#F6F2E9] text-[#122B4A]">
-      <header className="border-b border-[#122B4A]/10 bg-[#FFFCF7]">
+    <AuthenticatedShell role={context.role} userName={context.displayName}>
+      <main className="min-h-screen bg-[#F8FAFC] text-[#122B4A]">
+      <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex min-h-20 max-w-4xl items-center px-4 sm:px-6 lg:px-8">
           <div>
             <Link
@@ -358,11 +294,11 @@ export default async function NewNextStepPage({
                       <span className="text-[10px] font-bold text-amber-900/50 uppercase tracking-wider block mb-1">Ação atual</span>
                       <span className="text-sm font-semibold text-amber-950">{openStep.title}</span>
                     </div>
-                    {openStep.target_responsible_person_id && (
+                    {openStep.responsible_person_id && (
                       <div>
                         <span className="text-[10px] font-bold text-amber-900/50 uppercase tracking-wider block mb-1">Responsável</span>
                         <span className="text-sm font-semibold text-amber-950">
-                          {leaders.find(l => l.personId === openStep.target_responsible_person_id)?.name ?? "Responsável atribuído"}
+                          {leaders.find(l => l.personId === openStep.responsible_person_id)?.name ?? "Responsável atribuído"}
                         </span>
                       </div>
                     )}
@@ -390,6 +326,11 @@ export default async function NewNextStepPage({
           </section>
         ) : (
           <section className="mt-8">
+            {!journeyResult.data && (
+              <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 leading-relaxed">
+                <span className="font-bold">Acompanhamento pastoral avulso:</span> Esta pessoa não possui uma Jornada Ministerial formal iniciada. Esta ação será registrada como acompanhamento na Linha do Tempo sem vínculo com marcos de desenvolvimento.
+              </div>
+            )}
             <NextStepForm
               personId={person.id}
               personName={person.full_name}
@@ -398,6 +339,7 @@ export default async function NewNextStepPage({
               defaultResponsiblePersonId={
                 defaultResponsiblePersonId
               }
+              smallGroupTerm={smallGroupTerm}
             />
           </section>
         )}
@@ -416,7 +358,7 @@ export default async function NewNextStepPage({
 
                 <p className="mt-2 text-sm leading-6 text-[#122B4A]/65">
                   Prefira ações como “realizar contato”,
-                  “convidar para uma Life” ou “apresentar
+                  “convidar para {smallGroupTerm}” ou “apresentar
                   ministérios” em vez de orientações vagas
                   como “acompanhar melhor”.
                 </p>
@@ -426,5 +368,6 @@ export default async function NewNextStepPage({
         </section>
       </div>
     </main>
+    </AuthenticatedShell>
   );
 }

@@ -1,0 +1,57 @@
+{
+  "expo": {
+    "name": "Meu Chamado",
+    "slug": "meu-chamado",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "org.meuchamado.app",
+      "buildNumber": "10",
+      "infoPlist": {
+        "NSCameraUsageDescription": "O Meu Chamado precisa de acesso à câmera para atualizar sua foto de perfil.",
+        "NSPhotoLibraryUsageDescription": "O Meu Chamado precisa de acesso às suas fotos para selecionar sua foto de perfil.",
+        "NSUserNotificationsUsageDescription": "O Meu Chamado utiliza notificações para avisar sobre escalas ministeriais, próximos passos, encontros de Life e eventos da sua igreja."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0B1D36"
+      },
+      "package": "org.meuchamado.app",
+      "versionCode": 10,
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "CAMERA"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "O Meu Chamado precisa de acesso às suas fotos para atualizar sua foto de perfil.",
+          "cameraPermission": "O Meu Chamado precisa de acesso à câmera para tirar sua foto de perfil."
+        }
+      ],
+      "expo-asset",
+      "expo-secure-store",
+      "expo-status-bar"
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "scheme": "meuchamado",
+    "extra": {
+      "supabaseUrl": "https://shdtswqrwrqyzrcvwcgu.supabase.co",
+      "eas": {
+        "projectId": "c549f3ad-9f97-48d5-81c8-5830a8c90688"
+      }
+    }
+  }
+}
