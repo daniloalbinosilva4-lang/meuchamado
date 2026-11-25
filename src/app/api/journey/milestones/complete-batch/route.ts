@@ -14,6 +14,7 @@ import {
   ensureJourneyEventTypeId,
   resolveActorPersonId,
 } from "@/lib/journey/independent-milestone-lifecycle";
+import { SPIRITUAL_GIFTS_MANUAL_BLOCK_MESSAGE } from "@/lib/journey/spiritual-gifts-milestone";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
@@ -194,12 +195,11 @@ export async function handleBatchCompleteMilestones(
     );
   }
 
-  // REGRA OBRIGATÓRIA P0: O Teste de Dons não pode ser concluído manualmente/retroativamente
+  // REGRA OBRIGATÓRIA P0: O Teste de Dons / Descoberta do Chamado não pode ser concluído manualmente/retroativamente
   if (requestedMilestones.some((m) => isSpiritualGiftsMilestone(m))) {
     return NextResponse.json(
       {
-        message:
-          "A etapa de Teste de Dons não pode ser marcada como concluída manualmente ou retroativamente sem a execução real do teste.",
+        message: SPIRITUAL_GIFTS_MANUAL_BLOCK_MESSAGE,
       },
       { status: 400, headers: { "Cache-Control": "no-store" } },
     );

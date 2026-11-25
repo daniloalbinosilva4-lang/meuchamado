@@ -302,7 +302,7 @@ export async function handleStartJourney(
       { internal_key: "baptism", display_name: "Batismo", position: 4, icon_name: "droplet", completion_type: "manual" },
       { internal_key: "growth", display_name: "Crescimento", position: 5, icon_name: "book-open", completion_type: "manual" },
       { internal_key: "spiritual_gifts_test", display_name: "Teste de Dons", position: 6, icon_name: "sparkles", completion_type: "spiritual_gifts_test" },
-      { internal_key: "calling_discovery", display_name: "Descoberta do Chamado", position: 7, icon_name: "compass", completion_type: "manual" },
+      { internal_key: "calling_discovery", display_name: "Descoberta do Chamado", position: 7, icon_name: "compass", completion_type: "spiritual_gifts_test" },
       { internal_key: "service", display_name: "Serviço", position: 8, icon_name: "user-round", completion_type: "manual" },
       { internal_key: "leadership", display_name: "Liderança", position: 9, icon_name: "crown", completion_type: "manual" },
       { internal_key: "multiplication", display_name: "Multiplicação", position: 10, icon_name: "star", completion_type: "manual" },

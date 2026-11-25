@@ -14,8 +14,26 @@ import {
   areValidSpiritualGiftIds,
   areValidSpiritualGiftScores,
 } from "@/lib/spiritual-gifts-result";
+import {
+  syncSpiritualGiftsMilestonesAfterOfficialTest,
+  type SyncSpiritualGiftsJourneyResult,
+} from "@/lib/journey/sync-spiritual-gifts-milestone";
 
 export const dynamic = "force-dynamic";
+
+export type FinishPublicTestDependencies = {
+  supabaseClient?: {
+    rpc: (
+      name: string,
+      params: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message?: string; code?: string } | null }>;
+  };
+  adminSupabaseClient?: any;
+  publicResultSessionEnabled?: boolean;
+  readSessionToken?: () => Promise<string | null>;
+  deleteSessionCookie?: () => Promise<void>;
+  revalidate?: (path: string) => void;
+};
 
 type FinishTestBody = {
   participantId?: unknown;
@@ -104,16 +122,19 @@ async function finishWithPublicResultSession({
   answers,
   scores,
   topGifts,
+  deps = {},
 }: {
   participantId: string;
   assessmentToken: string;
   answers: Record<string, unknown>;
   scores: Record<string, unknown>;
   topGifts: string[];
+  deps?: FinishPublicTestDependencies;
 }) {
   try {
-    const token =
-      await readPublicResultSessionToken();
+    const token = deps.readSessionToken
+      ? await deps.readSessionToken()
+      : await readPublicResultSessionToken();
 
     if (!token) {
       return publicSessionUnauthorizedResponse();
@@ -122,7 +143,7 @@ async function finishWithPublicResultSession({
     const digest =
       digestPublicResultSessionToken(token);
     const supabase =
-      createAdminSupabaseClient();
+      deps.adminSupabaseClient ?? createAdminSupabaseClient();
     const { data, error } = await supabase.rpc(
       "complete_spiritual_gifts_assessment_with_session",
       {
@@ -136,7 +157,11 @@ async function finishWithPublicResultSession({
     );
 
     if (error?.code === "28000") {
-      await deletePublicResultSessionCookie();
+      if (deps.deleteSessionCookie) {
+        await deps.deleteSessionCookie();
+      } else {
+        await deletePublicResultSessionCookie();
+      }
       return publicSessionUnauthorizedResponse();
     }
 
@@ -160,8 +185,27 @@ async function finishWithPublicResultSession({
     ) as FinishTestDatabaseRow | null;
 
     if (!row?.result_id || !row.person_id) {
-      await deletePublicResultSessionCookie();
+      if (deps.deleteSessionCookie) {
+        await deps.deleteSessionCookie();
+      } else {
+        await deletePublicResultSessionCookie();
+      }
       return publicSessionUnauthorizedResponse();
+    }
+
+    let journeySync: SyncSpiritualGiftsJourneyResult | null = null;
+    try {
+      journeySync = await syncSpiritualGiftsMilestonesAfterOfficialTest({
+        adminClient: supabase,
+        personId: row.person_id,
+        resultId: row.result_id,
+        revalidate: deps.revalidate,
+      });
+    } catch (syncError) {
+      console.error(
+        "[api/public-test/finish] Falha ao sincronizar marco da jornada após Teste de Dons:",
+        syncError,
+      );
     }
 
     return NextResponse.json(
@@ -169,6 +213,8 @@ async function finishWithPublicResultSession({
         resultId: row.result_id,
         personId: row.person_id,
         synchronized: true,
+        journeySynced: journeySync?.synced ?? false,
+        completedMilestoneIds: journeySync?.completedMilestoneIds ?? [],
       },
       {
         status: 200,
@@ -193,7 +239,10 @@ async function finishWithPublicResultSession({
   }
 }
 
-export async function POST(request: NextRequest) {
+export async function handleFinishPublicTest(
+  request: NextRequest,
+  deps: FinishPublicTestDependencies = {},
+) {
   if (!isSameOrigin(request)) {
     return NextResponse.json(
       {
@@ -302,18 +351,22 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (isPublicResultSessionEnabled()) {
+  const usePublicSession =
+    deps.publicResultSessionEnabled ?? isPublicResultSessionEnabled();
+
+  if (usePublicSession) {
     return finishWithPublicResultSession({
       participantId,
       assessmentToken,
       answers: body.answers,
       scores: body.scores,
       topGifts: body.topGifts,
+      deps,
     });
   }
 
   const supabase =
-    await createServerSupabaseClient();
+    deps.supabaseClient ?? (await createServerSupabaseClient());
 
   const { data, error } = await supabase.rpc(
     "complete_spiritual_gifts_assessment",
@@ -373,11 +426,29 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let journeySync: SyncSpiritualGiftsJourneyResult | null = null;
+  try {
+    const adminClient = deps.adminSupabaseClient ?? createAdminSupabaseClient();
+    journeySync = await syncSpiritualGiftsMilestonesAfterOfficialTest({
+      adminClient,
+      personId: row.person_id,
+      resultId: row.result_id,
+      revalidate: deps.revalidate,
+    });
+  } catch (syncError) {
+    console.error(
+      "[api/public-test/finish] Falha ao sincronizar marco da jornada após Teste de Dons:",
+      syncError,
+    );
+  }
+
   return NextResponse.json(
     {
       resultId: row.result_id,
       personId: row.person_id,
       synchronized: true,
+      journeySynced: journeySync?.synced ?? false,
+      completedMilestoneIds: journeySync?.completedMilestoneIds ?? [],
     },
     {
       status: 200,
@@ -386,4 +457,8 @@ export async function POST(request: NextRequest) {
       },
     },
   );
+}
+
+export async function POST(request: NextRequest) {
+  return handleFinishPublicTest(request);
 }

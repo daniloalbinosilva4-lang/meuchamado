@@ -12,6 +12,10 @@ import {
   Archive,
   ShieldAlert,
 } from "lucide-react";
+import {
+  isSpiritualGiftsMilestone,
+  SPIRITUAL_GIFTS_AUTO_COMPLETION_NOTICE,
+} from "@/lib/journey/spiritual-gifts-milestone";
 
 type MilestoneActionButtonsProps = {
   personJourneyId: string;
@@ -50,14 +54,20 @@ export function MilestoneActionButtons({
 
   const isBusy = isSubmitting || isRefreshing;
 
-  // REGRA CRÍTICA P0: O marco Teste de Dons não possui controles genéricos de início/conclusão
+  // REGRA CRÍTICA P0: O marco Teste de Dons / Descoberta do Chamado não possui controles manuais de início/conclusão
   const isGiftsMilestone =
-    internalKey === "spiritual_gifts_test" ||
-    internalKey === "spiritual_gifts" ||
-    internalKey === "descobrir_dons" ||
-    completionType === "spiritual_gifts_test";
+    completionType === "spiritual_gifts_test" ||
+    isSpiritualGiftsMilestone({
+      internalKey,
+      completionType,
+      displayName: milestoneName,
+    });
 
   async function handleStart() {
+    if (isGiftsMilestone) {
+      setErrorMessage(SPIRITUAL_GIFTS_AUTO_COMPLETION_NOTICE);
+      return;
+    }
     if (inFlightRef.current || isBusy) return;
     const confirmed = window.confirm(`Deseja iniciar a etapa “${milestoneName}”?`);
     if (!confirmed) return;
@@ -92,6 +102,10 @@ export function MilestoneActionButtons({
   }
 
   async function handleComplete() {
+    if (isGiftsMilestone) {
+      setErrorMessage(SPIRITUAL_GIFTS_AUTO_COMPLETION_NOTICE);
+      return;
+    }
     if (inFlightRef.current || isBusy) return;
     if (hasOpenNextStep) {
       setErrorMessage(
@@ -142,22 +156,44 @@ export function MilestoneActionButtons({
 
   return (
     <div className="w-full flex flex-col items-center justify-center">
-      {/* 1. Marco de Teste de Dons (P0) */}
-      {isGiftsMilestone ? (
+      {/* 1. Marco Arquivado (Histórico) */}
+      {isArchived ? (
+        <div
+          className="w-full h-8 px-2 flex items-center justify-center rounded-lg bg-gray-50 border border-gray-200 text-gray-500 text-[10px] font-medium tracking-tight shadow-xs select-none"
+          title="Etapa arquivada da jornada ativa (histórico mantido)"
+        >
+          <Archive className="h-3 w-3 mr-1 shrink-0 text-gray-400" />
+          <span className="truncate">Arquivada</span>
+        </div>
+      ) : optimisticStatus === "completed" || status === "completed" ? (
+        /* 2. Marco Concluído (manual ou automático via Teste de Dons) */
+        <div
+          className="w-full h-8 px-2 flex items-center justify-center rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold tracking-tight shadow-xs select-none"
+          title={
+            isGiftsMilestone
+              ? "Concluída automaticamente ao finalizar o Teste de Dons Espirituais"
+              : "Etapa ministerial concluída com sucesso"
+          }
+        >
+          <CheckCircle2 className="h-3 w-3 mr-1 shrink-0 text-emerald-600" />
+          <span className="truncate">Concluído</span>
+        </div>
+      ) : isGiftsMilestone ? (
+        /* 3. Marco de Teste de Dons / Descoberta do Chamado (Regra P0) */
         <div className="w-full flex flex-col items-center">
           <button
             type="button"
             onClick={() => setShowGiftsInfo((prev) => !prev)}
             className="w-full h-8 px-2 flex items-center justify-center rounded-lg bg-purple-50 border border-purple-200 text-purple-700 hover:bg-purple-100/80 transition-colors text-[10px] font-bold tracking-tight shadow-xs select-none cursor-pointer"
-            title="Conclusão manual bloqueada (Regra P0): concluída automaticamente ao finalizar o Teste de Dons oficial"
+            title={SPIRITUAL_GIFTS_AUTO_COMPLETION_NOTICE}
           >
             <Lock className="h-3 w-3 mr-1 shrink-0 text-purple-600" />
             <span className="truncate">Via Teste Oficial</span>
           </button>
-          {showGiftsInfo && (
+          {(showGiftsInfo || optimisticStatus === "current") && (
             <div className="mt-1.5 w-full rounded-lg border border-purple-200 bg-purple-50/90 p-2 text-center text-[10px] leading-tight text-purple-900">
               <p className="font-semibold">
-                Conclusão manual bloqueada: esta etapa só conclui automaticamente ao responder o questionário oficial do Teste de Dons.
+                {SPIRITUAL_GIFTS_AUTO_COMPLETION_NOTICE}
               </p>
               <Link
                 href="/teste-de-dons"
@@ -167,24 +203,6 @@ export function MilestoneActionButtons({
               </Link>
             </div>
           )}
-        </div>
-      ) : isArchived ? (
-        /* 2. Marco Arquivado (Histórico) */
-        <div
-          className="w-full h-8 px-2 flex items-center justify-center rounded-lg bg-gray-50 border border-gray-200 text-gray-500 text-[10px] font-medium tracking-tight shadow-xs select-none"
-          title="Etapa arquivada da jornada ativa (histórico mantido)"
-        >
-          <Archive className="h-3 w-3 mr-1 shrink-0 text-gray-400" />
-          <span className="truncate">Arquivada</span>
-        </div>
-      ) : optimisticStatus === "completed" || status === "completed" ? (
-        /* 3. Marco Concluído */
-        <div
-          className="w-full h-8 px-2 flex items-center justify-center rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold tracking-tight shadow-xs select-none"
-          title="Etapa ministerial concluída com sucesso"
-        >
-          <CheckCircle2 className="h-3 w-3 mr-1 shrink-0 text-emerald-600" />
-          <span className="truncate">Concluído</span>
         </div>
       ) : optimisticStatus === "current" ? (
         /* 4. Marco Atual (Em Andamento) */

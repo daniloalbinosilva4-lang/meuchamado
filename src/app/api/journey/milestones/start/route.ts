@@ -5,6 +5,10 @@ import {
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
 import { startMilestoneServerFallback } from "@/lib/journey/independent-milestone-lifecycle";
+import {
+  isSpiritualGiftsMilestone,
+  SPIRITUAL_GIFTS_MANUAL_START_BLOCK_MESSAGE,
+} from "@/lib/journey/spiritual-gifts-milestone";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
@@ -195,13 +199,17 @@ export async function handleStartMilestone(
     );
   }
 
-  // REGRA CRÍTICA P0: Bloqueio estrito no servidor para início manual do Teste de Dons
-  let targetMilestone: { internal_key?: string; completion_type?: string } | null = null;
+  // REGRA CRÍTICA P0: Bloqueio estrito no servidor para início manual do Teste de Dons / Descoberta do Chamado
+  let targetMilestone: {
+    internal_key?: string | null;
+    completion_type?: string | null;
+    display_name?: string | null;
+  } | null = null;
   if (typeof (supabase as any).from === "function") {
     try {
       const res = await (supabase as any)
         .from("journey_milestones")
-        .select("internal_key, completion_type")
+        .select("internal_key, completion_type, display_name")
         .eq("id", milestoneId)
         .maybeSingle();
       if (!res?.error && res?.data) {
@@ -209,7 +217,7 @@ export async function handleStartMilestone(
       } else if (res?.error) {
         const legacyRes = await (supabase as any)
           .from("journey_milestones")
-          .select("internal_key")
+          .select("internal_key, display_name")
           .eq("id", milestoneId)
           .maybeSingle();
         targetMilestone = legacyRes?.data || null;
@@ -217,7 +225,7 @@ export async function handleStartMilestone(
     } catch {
       const legacyRes = await (supabase as any)
         .from("journey_milestones")
-        .select("internal_key")
+        .select("internal_key, display_name")
         .eq("id", milestoneId)
         .maybeSingle();
       targetMilestone = legacyRes?.data || null;
@@ -225,15 +233,12 @@ export async function handleStartMilestone(
   }
 
   if (
-    targetMilestone?.internal_key === "spiritual_gifts_test" ||
-    targetMilestone?.internal_key === "spiritual_gifts" ||
-    targetMilestone?.internal_key === "descobrir_dons" ||
-    targetMilestone?.completion_type === "spiritual_gifts_test"
+    targetMilestone?.completion_type === "spiritual_gifts_test" ||
+    isSpiritualGiftsMilestone(targetMilestone)
   ) {
     return NextResponse.json(
       {
-        message:
-          "O marco Teste de Dons possui ciclo de vida automatizado e não pode ser iniciado manualmente. Direcione o membro para responder ao questionário oficial.",
+        message: SPIRITUAL_GIFTS_MANUAL_START_BLOCK_MESSAGE,
       },
       {
         status: 400,

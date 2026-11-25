@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   CheckSquare,
@@ -11,6 +12,10 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import {
+  isSpiritualGiftsMilestone,
+  SPIRITUAL_GIFTS_AUTO_COMPLETION_NOTICE,
+} from "@/lib/journey/spiritual-gifts-milestone";
 
 export type BatchMilestoneItem = {
   id: string;
@@ -28,13 +33,11 @@ type BatchCompleteMilestonesButtonProps = {
 };
 
 function isLockedSpiritualGifts(stage: BatchMilestoneItem): boolean {
-  const key = stage.internalKey?.trim().toLowerCase();
-  return (
-    stage.completionType === "spiritual_gifts_test" ||
-    key === "spiritual_gifts_test" ||
-    key === "spiritual_gifts" ||
-    key === "descobrir_dons"
-  );
+  return isSpiritualGiftsMilestone({
+    internalKey: stage.internalKey,
+    completionType: stage.completionType,
+    displayName: stage.name,
+  });
 }
 
 export function BatchCompleteMilestonesButton({
@@ -253,7 +256,14 @@ export function BatchCompleteMilestonesButton({
             <div className="mt-3 flex items-start gap-2 rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-[11px] leading-4 text-purple-900">
               <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-purple-700" />
               <span>
-                <strong>Regra do Teste de Dons:</strong> não é possível marcar o Teste de Dons manualmente; a etapa é liberada automaticamente após o membro concluir o questionário oficial.
+                <strong>Regra do Teste de Dons:</strong>{" "}
+                {SPIRITUAL_GIFTS_AUTO_COMPLETION_NOTICE}{" "}
+                <Link
+                  href="/teste-de-dons"
+                  className="font-extrabold text-purple-800 underline underline-offset-2 hover:text-purple-950"
+                >
+                  Abrir Teste de Dons
+                </Link>
               </span>
             </div>
 

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { normalizeSmallGroupTerm } from "@/lib/small-group-term";
+import { isSpiritualGiftsMilestone } from "@/lib/journey/spiritual-gifts-milestone";
 
 export type StartJourneyMilestoneOption = {
   id: string;
@@ -32,13 +33,11 @@ type StartJourneyButtonProps = {
 };
 
 function isLockedSpiritualGiftsOption(m: StartJourneyMilestoneOption): boolean {
-  const key = m.internalKey?.trim().toLowerCase();
-  return (
-    m.completionType === "spiritual_gifts_test" ||
-    key === "spiritual_gifts_test" ||
-    key === "spiritual_gifts" ||
-    key === "descobrir_dons"
-  );
+  return isSpiritualGiftsMilestone({
+    internalKey: m.internalKey,
+    completionType: m.completionType,
+    displayName: m.name,
+  });
 }
 
 export function StartJourneyButton({

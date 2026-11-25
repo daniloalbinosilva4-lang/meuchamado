@@ -3,6 +3,10 @@ import {
   getChurchJourneyMilestones,
   isSpiritualGiftsMilestone,
 } from "@/lib/journey/church-journey-service";
+import {
+  SPIRITUAL_GIFTS_MANUAL_BLOCK_MESSAGE,
+  SPIRITUAL_GIFTS_MANUAL_START_BLOCK_MESSAGE,
+} from "@/lib/journey/spiritual-gifts-milestone";
 
 export const ALLOWED_MILESTONE_MANAGER_ROLES = [
   "owner",
@@ -244,8 +248,7 @@ export async function startMilestoneServerFallback(params: {
     return {
       ok: false,
       status: 400,
-      message:
-        "O marco Teste de Dons possui ciclo de vida automatizado e não pode ser iniciado manualmente. Direcione o membro para responder ao questionário oficial.",
+      message: SPIRITUAL_GIFTS_MANUAL_START_BLOCK_MESSAGE,
     };
   }
 
@@ -462,8 +465,7 @@ export async function completeMilestoneServerFallback(params: {
     return {
       ok: false,
       status: 400,
-      message:
-        "O marco Teste de Dons NÃO pode ser concluído manualmente por líderes ou administradores. A conclusão ocorre exclusivamente de forma automática após a finalização legítima do teste pelo membro.",
+      message: SPIRITUAL_GIFTS_MANUAL_BLOCK_MESSAGE,
     };
   }
 

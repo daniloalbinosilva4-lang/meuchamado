@@ -2,6 +2,7 @@ import {
   calculateJourneyProgress,
   isSpiritualGiftsMilestone,
 } from "@/lib/journey/church-journey-service";
+import { SPIRITUAL_GIFTS_MANUAL_BLOCK_MESSAGE } from "@/lib/journey/spiritual-gifts-milestone";
 
 export { isSpiritualGiftsMilestone };
 
@@ -67,8 +68,7 @@ export function validateRetroactiveCompletedMilestones(
     if (isSpiritualGiftsMilestone(milestone)) {
       return {
         ok: false,
-        error:
-          "A etapa de Teste de Dons não pode ser marcada como concluída manualmente ou retroativamente sem a execução real do teste.",
+        error: SPIRITUAL_GIFTS_MANUAL_BLOCK_MESSAGE,
       };
     }
   }

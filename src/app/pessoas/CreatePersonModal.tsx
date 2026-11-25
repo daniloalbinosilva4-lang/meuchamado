@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { X, LoaderCircle, CircleAlert, UserPlus, CheckSquare, Lock, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { isSpiritualGiftsMilestone } from "@/lib/journey/spiritual-gifts-milestone";
 import { createPerson } from "./actions";
 
 export type CreatePersonMilestoneOption = {
@@ -18,13 +19,11 @@ type CreatePersonModalProps = {
 };
 
 function isLockedSpiritualGiftsMilestone(milestone: CreatePersonMilestoneOption): boolean {
-  const key = milestone.internalKey?.trim().toLowerCase();
-  return (
-    milestone.completionType === "spiritual_gifts_test" ||
-    key === "spiritual_gifts_test" ||
-    key === "spiritual_gifts" ||
-    key === "descobrir_dons"
-  );
+  return isSpiritualGiftsMilestone({
+    internalKey: milestone.internalKey,
+    completionType: milestone.completionType,
+    displayName: milestone.name,
+  });
 }
 
 export function CreatePersonModal({ journeyMilestones = [] }: CreatePersonModalProps) {

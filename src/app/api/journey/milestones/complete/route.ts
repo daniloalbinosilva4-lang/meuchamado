@@ -8,6 +8,10 @@ import {
   completeMilestoneServerFallback,
   sanitizePostRpcSpiritualGiftsPointer,
 } from "@/lib/journey/independent-milestone-lifecycle";
+import {
+  isSpiritualGiftsMilestone,
+  SPIRITUAL_GIFTS_MANUAL_BLOCK_MESSAGE,
+} from "@/lib/journey/spiritual-gifts-milestone";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
@@ -89,7 +93,10 @@ function isStrictBusinessRejection(message: string): boolean {
     "É necessário estar autenticado",
     "Você não possui permissão",
     "O marco Teste de Dons",
+    "Esta etapa é concluída automaticamente",
     "spiritual_gifts_test",
+    "calling_discovery",
+    "Descoberta do Chamado",
     "Teste de Dons",
     "A jornada informada não foi encontrada.",
     "Esta etapa já foi concluída anteriormente.",
@@ -136,12 +143,13 @@ function getSafeDatabaseError(error: RpcErrorLike | string): {
 
   if (
     message.includes("spiritual_gifts_test") ||
+    message.includes("calling_discovery") ||
+    message.includes("Descoberta do Chamado") ||
     message.includes("Teste de Dons")
   ) {
     return {
       status: 400,
-      message:
-        "O marco Teste de Dons NÃO pode ser concluído manualmente por líderes ou administradores. A conclusão ocorre exclusivamente de forma automática após a finalização legítima do teste pelo membro.",
+      message: SPIRITUAL_GIFTS_MANUAL_BLOCK_MESSAGE,
     };
   }
 
@@ -285,13 +293,17 @@ export async function handleCompleteMilestone(
     );
   }
 
-  // REGRA CRÍTICA P0: Bloqueio estrito no servidor para conclusão manual do Teste de Dons
-  let targetMilestone: { internal_key?: string; completion_type?: string } | null = null;
+  // REGRA CRÍTICA P0: Bloqueio estrito no servidor para conclusão manual do Teste de Dons / Descoberta do Chamado
+  let targetMilestone: {
+    internal_key?: string | null;
+    completion_type?: string | null;
+    display_name?: string | null;
+  } | null = null;
   if (typeof (supabase as any).from === "function") {
     try {
       const res = await (supabase as any)
         .from("journey_milestones")
-        .select("internal_key, completion_type")
+        .select("internal_key, completion_type, display_name")
         .eq("id", milestoneId)
         .maybeSingle();
       if (!res?.error && res?.data) {
@@ -299,7 +311,7 @@ export async function handleCompleteMilestone(
       } else if (res?.error) {
         const legacyRes = await (supabase as any)
           .from("journey_milestones")
-          .select("internal_key")
+          .select("internal_key, display_name")
           .eq("id", milestoneId)
           .maybeSingle();
         targetMilestone = legacyRes?.data || null;
@@ -307,7 +319,7 @@ export async function handleCompleteMilestone(
     } catch {
       const legacyRes = await (supabase as any)
         .from("journey_milestones")
-        .select("internal_key")
+        .select("internal_key, display_name")
         .eq("id", milestoneId)
         .maybeSingle();
       targetMilestone = legacyRes?.data || null;
@@ -315,15 +327,12 @@ export async function handleCompleteMilestone(
   }
 
   if (
-    targetMilestone?.internal_key === "spiritual_gifts_test" ||
-    targetMilestone?.internal_key === "spiritual_gifts" ||
-    targetMilestone?.internal_key === "descobrir_dons" ||
-    targetMilestone?.completion_type === "spiritual_gifts_test"
+    targetMilestone?.completion_type === "spiritual_gifts_test" ||
+    isSpiritualGiftsMilestone(targetMilestone)
   ) {
     return NextResponse.json(
       {
-        message:
-          "O marco Teste de Dons NÃO pode ser concluído manualmente por líderes ou administradores. A conclusão ocorre exclusivamente de forma automática após a finalização legítima do teste pelo membro.",
+        message: SPIRITUAL_GIFTS_MANUAL_BLOCK_MESSAGE,
       },
       {
         status: 400,

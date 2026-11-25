@@ -10,6 +10,9 @@ import {
   resolveSmallGroupMilestoneName,
   SMALL_GROUP_TERM_FALLBACK,
 } from "@/lib/small-group-term";
+import { isSpiritualGiftsMilestone } from "@/lib/journey/spiritual-gifts-milestone";
+
+export { isSpiritualGiftsMilestone };
 
 export interface ChurchJourneyStage {
   id: string;
@@ -52,24 +55,7 @@ export interface ChurchDashboardJourneyMetrics {
   requiredMilestonesCount: number;
 }
 
-/**
- * Regra Crítica P0: Identifica se um marco corresponde ao Teste de Dons Espirituais.
- * Impede conclusão manual ou início fora do fluxo de teste oficial de 90 perguntas.
- */
-export function isSpiritualGiftsMilestone(milestone: {
-  internal_key?: string | null;
-  completion_type?: string | null;
-}): boolean {
-  const key = milestone.internal_key?.trim().toLowerCase();
-  if (
-    key === "spiritual_gifts_test" ||
-    key === "spiritual_gifts" ||
-    key === "descobrir_dons"
-  ) {
-    return true;
-  }
-  return milestone.completion_type === "spiritual_gifts_test";
-}
+// isSpiritualGiftsMilestone é centralizado e reexportado de @/lib/journey/spiritual-gifts-milestone
 
 /**
  * Cálculo canônico de progresso de jornada.
@@ -395,7 +381,10 @@ export async function getChurchJourneyMilestones(
       is_active: Boolean(row.is_active),
       is_archived: false,
       is_custom: false,
-      completion_type: isSpiritualGiftsMilestone({ internal_key: row.internal_key })
+      completion_type: isSpiritualGiftsMilestone({
+        internal_key: row.internal_key,
+        display_name: row.display_name,
+      })
         ? "spiritual_gifts_test"
         : "manual",
       estimated_days: null,
@@ -568,11 +557,13 @@ export async function getPersonJourneyWithMilestones(
       dateText = "Em andamento";
     }
 
-    const completionType =
-      originalMilestone?.completion_type ??
-      (isSpiritualGiftsMilestone({ internal_key: pm.internalKey })
-        ? "spiritual_gifts_test"
-        : "manual");
+    const completionType = isSpiritualGiftsMilestone({
+      internal_key: pm.internalKey,
+      completion_type: originalMilestone?.completion_type,
+      display_name: pm.displayName,
+    })
+      ? "spiritual_gifts_test"
+      : (originalMilestone?.completion_type ?? "manual");
 
     return {
       id: pm.id,

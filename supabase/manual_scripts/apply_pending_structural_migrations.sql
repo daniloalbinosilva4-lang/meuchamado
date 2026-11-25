@@ -6925,28 +6925,39 @@ SET "search_path" TO public, pg_temp
 AS $$
 declare
   current_auth_user_id uuid;
+  is_trusted_service boolean := false;
 
   active_journey_id uuid;
   active_journey_model_id uuid;
-  gifts_milestone_id uuid;
+  active_current_milestone_id uuid;
+  gifts_milestone_rec record;
+  first_gifts_milestone_id uuid;
+  completed_gifts_ids uuid[] := array[]::uuid[];
   gifts_milestone_state_id uuid;
   current_state_status text;
 
   verified_result_id uuid;
   verified_completed_at timestamptz;
   resolved_event_type_id uuid;
+  resolved_next_milestone_id uuid;
 
   total_milestones_count integer;
   completed_milestones_count integer;
   resolved_progress_percent numeric;
+  resolved_journey_completed boolean := false;
 begin
-  -- 1. Identidade autenticada e verificação de autorização
+  -- 1. Identidade autenticada ou execução confiável via service_role (fluxo oficial /api/public-test/finish)
   current_auth_user_id := auth.uid();
-  if current_auth_user_id is null then
+  is_trusted_service := (
+    coalesce(current_setting('request.jwt.claim.role', true), '') = 'service_role'
+    or current_user in ('service_role', 'postgres', 'supabase_admin')
+  );
+
+  if current_auth_user_id is null and not is_trusted_service then
     raise exception 'É necessário estar autenticado para sincronizar o marco de dons.';
   end if;
 
-  if not (
+  if not is_trusted_service and not (
     exists (
       select 1
       from public.church_memberships cm
@@ -7021,10 +7032,12 @@ begin
   -- 3. Localizar e travar a Jornada da pessoa
   select
     pj.id,
-    pj.journey_model_id
+    pj.journey_model_id,
+    pj.current_milestone_id
   into
     active_journey_id,
-    active_journey_model_id
+    active_journey_model_id,
+    active_current_milestone_id
   from public.person_journeys pj
   where pj.person_id = target_person_id
     and pj.church_id = target_church_id
@@ -7041,96 +7054,182 @@ begin
     return;
   end if;
 
-  -- 4. Localizar o marco spiritual_gifts_test no modelo da jornada
-  select jm.id
-  into gifts_milestone_id
-  from public.journey_milestones jm
-  where jm.journey_model_id = active_journey_model_id
-    and jm.internal_key in ('spiritual_gifts_test', 'spiritual_gifts')
-    and jm.is_active = true
-  limit 1;
+  -- 4 & 5. Localizar e concluir todos os marcos vinculados ao Teste de Dons / Descoberta do Chamado
+  for gifts_milestone_rec in
+    select jm.id, jm.display_name
+    from public.journey_milestones jm
+    where jm.journey_model_id = active_journey_model_id
+      and jm.is_active = true
+      and coalesce(jm.is_archived, false) = false
+      and (
+        lower(replace(replace(coalesce(jm.internal_key, ''), '-', '_'), ' ', '_')) in (
+          'spiritual_gifts_test',
+          'spiritual_gifts',
+          'gifts_test',
+          'descobrir_dons',
+          'descoberta_de_dons',
+          'descoberta_dons',
+          'teste_de_dons',
+          'teste_dons',
+          'dons',
+          'dons_espirituais',
+          'dons_ministeriais',
+          'calling_discovery',
+          'descoberta_do_chamado',
+          'descoberta_chamado',
+          'descobrir_chamado',
+          'chamado'
+        )
+        or lower(coalesce(jm.completion_type, 'manual')) in ('spiritual_gifts_test', 'gifts_test')
+        or translate(lower(coalesce(jm.display_name, '')), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')
+          ~ '(descoberta do chamado|descoberta de chamado|descobrir chamado|teste de dons|descoberta de dons|descobrir dons|dons espirituais|dons ministeriais)'
+      )
+    order by jm.position asc
+  loop
+    if first_gifts_milestone_id is null then
+      first_gifts_milestone_id := gifts_milestone_rec.id;
+    end if;
+    completed_gifts_ids := array_append(completed_gifts_ids, gifts_milestone_rec.id);
 
-  if gifts_milestone_id is null then
+    gifts_milestone_state_id := null;
+    current_state_status := null;
+
+    -- Nota: completion_source = 'module' respeita a check constraint person_journey_milestones_completion_source_check
+    select pjm.id, pjm.status
+    into gifts_milestone_state_id, current_state_status
+    from public.person_journey_milestones pjm
+    where pjm.person_journey_id = active_journey_id
+      and pjm.milestone_id = gifts_milestone_rec.id
+    for update of pjm;
+
+    if gifts_milestone_state_id is null then
+      insert into public.person_journey_milestones (
+        person_journey_id,
+        milestone_id,
+        status,
+        started_at,
+        completed_at,
+        completion_source,
+        notes,
+        metadata
+      )
+      values (
+        active_journey_id,
+        gifts_milestone_rec.id,
+        'completed',
+        coalesce(verified_completed_at, now()),
+        coalesce(verified_completed_at, now()),
+        'module',
+        'Concluído automaticamente pelo fluxo oficial do Teste de Dons Espirituais.',
+        jsonb_build_object(
+          'source', 'sync_spiritual_gifts_journey_milestone',
+          'auto_completed', true,
+          'result_id', verified_result_id,
+          'completed_at', verified_completed_at
+        )
+      )
+      returning person_journey_milestones.id, person_journey_milestones.status into gifts_milestone_state_id, current_state_status;
+    else
+      update public.person_journey_milestones
+      set
+        status = 'completed',
+        started_at = coalesce(started_at, verified_completed_at, now()),
+        completed_at = coalesce(completed_at, verified_completed_at, now()),
+        completion_source = 'module',
+        notes = case
+          when notes is null or notes = '' then 'Concluído automaticamente pelo Teste de Dons Espirituais.'
+          when position('Teste de Dons' in notes) > 0 then notes
+          else notes || ' [Concluído automaticamente pelo Teste de Dons Espirituais]'
+        end,
+        metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object(
+          'auto_completed', true,
+          'result_id', verified_result_id,
+          'completed_at', verified_completed_at
+        ),
+        updated_at = now()
+      where id = gifts_milestone_state_id;
+    end if;
+  end loop;
+
+  if first_gifts_milestone_id is null then
     return query
     select true, null::uuid, 'no_gifts_milestone_in_model'::text, 0::numeric, 'O modelo desta igreja não inclui a etapa de Teste de Dons.'::text;
     return;
   end if;
 
-  -- 5. Localizar ou inicializar o registro do marco na jornada
-  -- Nota: completion_source = 'module' respeita a check constraint person_journey_milestones_completion_source_check
-  select pjm.id, pjm.status
-  into gifts_milestone_state_id, current_state_status
-  from public.person_journey_milestones pjm
-  where pjm.person_journey_id = active_journey_id
-    and pjm.milestone_id = gifts_milestone_id
-  for update of pjm;
-
-  if gifts_milestone_state_id is null then
-    insert into public.person_journey_milestones (
-      person_journey_id,
-      milestone_id,
-      status,
-      started_at,
-      completed_at,
-      completion_source,
-      notes,
-      metadata
-    )
-    values (
-      active_journey_id,
-      gifts_milestone_id,
-      'completed',
-      coalesce(verified_completed_at, now()),
-      coalesce(verified_completed_at, now()),
-      'module',
-      'Concluído automaticamente pelo fluxo oficial do Teste de Dons.',
-      jsonb_build_object(
-        'source', 'sync_spiritual_gifts_journey_milestone',
-        'result_id', verified_result_id,
-        'completed_at', verified_completed_at
-      )
-    )
-    returning person_journey_milestones.id, person_journey_milestones.status into gifts_milestone_state_id, current_state_status;
-  else
-    update public.person_journey_milestones
-    set
-      status = 'completed',
-      completed_at = coalesce(completed_at, verified_completed_at, now()),
-      completion_source = 'module',
-      notes = case
-        when notes is null or notes = '' then 'Concluído automaticamente pelo Teste de Dons.'
-        else notes || ' [Concluído automaticamente pelo Teste de Dons]'
-      end,
-      metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object(
-        'auto_completed', true,
-        'result_id', verified_result_id,
-        'completed_at', verified_completed_at
-      ),
-      updated_at = now()
-    where id = gifts_milestone_state_id;
-  end if;
-
-  -- 6. Recalcular total e progresso fidedigno
+  -- 6. Recalcular total e progresso fidedigno (apenas marcos ativos, não arquivados e obrigatórios)
   select count(*)
   into total_milestones_count
   from public.journey_milestones jm
   where jm.journey_model_id = active_journey_model_id
-    and jm.is_active = true;
+    and jm.is_active = true
+    and coalesce(jm.is_archived, false) = false
+    and coalesce(jm.is_required, true) = true;
 
   if total_milestones_count is null or total_milestones_count = 0 then
-    total_milestones_count := 10;
+    resolved_progress_percent := 0;
+  else
+    select count(*)
+    into completed_milestones_count
+    from public.person_journey_milestones pjm
+    join public.journey_milestones jm on jm.id = pjm.milestone_id
+    where pjm.person_journey_id = active_journey_id
+      and pjm.status = 'completed'
+      and jm.is_active = true
+      and coalesce(jm.is_archived, false) = false
+      and coalesce(jm.is_required, true) = true;
+
+    resolved_progress_percent := least(100, round((completed_milestones_count::numeric / total_milestones_count::numeric) * 100, 2));
+    resolved_journey_completed := completed_milestones_count >= total_milestones_count;
   end if;
 
-  select count(*)
-  into completed_milestones_count
-  from public.person_journey_milestones pjm
-  where pjm.person_journey_id = active_journey_id
-    and pjm.status = 'completed';
-
-  resolved_progress_percent := round((completed_milestones_count::numeric / total_milestones_count::numeric) * 100, 2);
+  resolved_next_milestone_id := active_current_milestone_id;
+  if resolved_journey_completed then
+    resolved_next_milestone_id := null;
+  elsif resolved_next_milestone_id is null or resolved_next_milestone_id = any(completed_gifts_ids) then
+    select jm.id
+    into resolved_next_milestone_id
+    from public.journey_milestones jm
+    left join public.person_journey_milestones pjm
+      on pjm.person_journey_id = active_journey_id
+     and pjm.milestone_id = jm.id
+    where jm.journey_model_id = active_journey_model_id
+      and jm.is_active = true
+      and coalesce(jm.is_archived, false) = false
+      and coalesce(pjm.status, 'pending') <> 'completed'
+      and not (
+        lower(replace(replace(coalesce(jm.internal_key, ''), '-', '_'), ' ', '_')) in (
+          'spiritual_gifts_test',
+          'spiritual_gifts',
+          'gifts_test',
+          'descobrir_dons',
+          'descoberta_de_dons',
+          'descoberta_dons',
+          'teste_de_dons',
+          'teste_dons',
+          'dons',
+          'dons_espirituais',
+          'dons_ministeriais',
+          'calling_discovery',
+          'descoberta_do_chamado',
+          'descoberta_chamado',
+          'descobrir_chamado',
+          'chamado'
+        )
+        or lower(coalesce(jm.completion_type, 'manual')) in ('spiritual_gifts_test', 'gifts_test')
+        or translate(lower(coalesce(jm.display_name, '')), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')
+          ~ '(descoberta do chamado|descoberta de chamado|descobrir chamado|teste de dons|descoberta de dons|descobrir dons|dons espirituais|dons ministeriais)'
+      )
+    order by case when pjm.status = 'in_progress' then 0 else 1 end, jm.position asc
+    limit 1;
+  end if;
 
   update public.person_journeys
   set
+    status = case when resolved_journey_completed then 'completed' else 'active' end,
+    started_at = coalesce(started_at, verified_completed_at, now()),
+    completed_at = case when resolved_journey_completed then now() else null end,
+    current_milestone_id = resolved_next_milestone_id,
     progress_percent = resolved_progress_percent,
     last_progress_at = now(),
     updated_at = now()
@@ -7184,7 +7283,8 @@ begin
       jsonb_build_object(
         'assessment', 'spiritual_gifts',
         'result_id', verified_result_id,
-        'milestone_id', gifts_milestone_id,
+        'milestone_id', first_gifts_milestone_id,
+        'completed_milestone_ids', to_jsonb(completed_gifts_ids),
         'completion_source', 'module'
       )
     )
@@ -7202,11 +7302,14 @@ begin
     metadata = coalesce(ns.metadata, '{}'::jsonb) || jsonb_build_object('auto_completed_by', 'spiritual_gifts_test', 'result_id', verified_result_id)
   where ns.person_id = target_person_id
     and ns.church_id = target_church_id
-    and (ns.action_key in ('spiritual_gifts_test', 'spiritual_gifts') or ns.milestone_id = gifts_milestone_id)
+    and (
+      ns.action_key in ('spiritual_gifts_test', 'spiritual_gifts', 'descobrir_dons', 'calling_discovery', 'descoberta_do_chamado')
+      or ns.milestone_id = any(completed_gifts_ids)
+    )
     and ns.status in ('pending', 'in_progress');
 
   return query
-  select true, gifts_milestone_id, 'completed'::text, resolved_progress_percent, 'Marco Teste de Dons concluído com sucesso a partir do teste legítimo.'::text;
+  select true, first_gifts_milestone_id, 'completed'::text, resolved_progress_percent, 'Marco Teste de Dons / Descoberta do Chamado concluído com sucesso a partir do teste legítimo.'::text;
 end;
 $$;
 
@@ -15122,9 +15225,16 @@ begin
     raise exception 'A etapa informada não foi encontrada na jornada da pessoa.';
   end if;
 
-  if current_milestone_key in ('spiritual_gifts_test', 'spiritual_gifts', 'descobrir_dons')
-     or coalesce(current_completion_type, 'manual') in ('spiritual_gifts_test', 'gifts_test') then
-    raise exception 'O marco Teste de Dons possui ciclo de vida automatizado e não pode ser iniciado manualmente. Direcione o membro para responder ao questionário oficial.';
+  if lower(replace(replace(coalesce(current_milestone_key, ''), '-', '_'), ' ', '_')) in (
+       'spiritual_gifts_test', 'spiritual_gifts', 'gifts_test',
+       'descobrir_dons', 'descoberta_de_dons', 'descoberta_dons',
+       'teste_de_dons', 'teste_dons', 'dons', 'dons_espirituais', 'dons_ministeriais',
+       'calling_discovery', 'descoberta_do_chamado', 'descoberta_chamado', 'descobrir_chamado', 'chamado'
+     )
+     or lower(coalesce(current_completion_type, 'manual')) in ('spiritual_gifts_test', 'gifts_test')
+     or translate(lower(coalesce(current_milestone_name, '')), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')
+        ~ '(descoberta do chamado|descoberta de chamado|descobrir chamado|teste de dons|descoberta de dons|descobrir dons|dons espirituais|dons ministeriais)' then
+    raise exception 'Esta etapa é concluída automaticamente quando o membro finaliza o Teste de Dons Espirituais e não pode ser iniciada manualmente. Direcione o membro para responder ao questionário oficial.';
   end if;
 
   select pjm.id, pjm.status
@@ -15303,10 +15413,17 @@ begin
     raise exception 'A etapa informada não foi encontrada na jornada da pessoa.';
   end if;
 
-  -- REGRA P0: Bloqueio estrito no servidor para conclusão manual do Teste de Dons
-  if current_milestone_key in ('spiritual_gifts_test', 'spiritual_gifts', 'descobrir_dons')
-     or coalesce(current_completion_type, 'manual') in ('spiritual_gifts_test', 'gifts_test') then
-    raise exception 'O marco Teste de Dons NÃO pode ser concluído manualmente por líderes ou administradores. A conclusão ocorre exclusivamente de forma automática após a finalização legítima do teste pelo membro.';
+  -- REGRA P0: Bloqueio estrito no servidor para conclusão manual do Teste de Dons / Descoberta do Chamado
+  if lower(replace(replace(coalesce(current_milestone_key, ''), '-', '_'), ' ', '_')) in (
+       'spiritual_gifts_test', 'spiritual_gifts', 'gifts_test',
+       'descobrir_dons', 'descoberta_de_dons', 'descoberta_dons',
+       'teste_de_dons', 'teste_dons', 'dons', 'dons_espirituais', 'dons_ministeriais',
+       'calling_discovery', 'descoberta_do_chamado', 'descoberta_chamado', 'descobrir_chamado', 'chamado'
+     )
+     or lower(coalesce(current_completion_type, 'manual')) in ('spiritual_gifts_test', 'gifts_test')
+     or translate(lower(coalesce(current_milestone_name, '')), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')
+        ~ '(descoberta do chamado|descoberta de chamado|descobrir chamado|teste de dons|descoberta de dons|descobrir dons|dons espirituais|dons ministeriais)' then
+    raise exception 'Esta etapa é concluída automaticamente quando o membro finaliza o Teste de Dons Espirituais. O marco Teste de Dons NÃO pode ser concluído manualmente.';
   end if;
 
   select pjm.id, pjm.status
@@ -15391,8 +15508,15 @@ begin
     and pjm.status = 'in_progress'
     and jm.is_active = true
     and coalesce(jm.is_archived, false) = false
-    and jm.internal_key not in ('spiritual_gifts_test', 'spiritual_gifts', 'descobrir_dons')
-    and coalesce(jm.completion_type, 'manual') not in ('spiritual_gifts_test', 'gifts_test')
+    and lower(replace(replace(coalesce(jm.internal_key, ''), '-', '_'), ' ', '_')) not in (
+      'spiritual_gifts_test', 'spiritual_gifts', 'gifts_test',
+      'descobrir_dons', 'descoberta_de_dons', 'descoberta_dons',
+      'teste_de_dons', 'teste_dons', 'dons', 'dons_espirituais', 'dons_ministeriais',
+      'calling_discovery', 'descoberta_do_chamado', 'descoberta_chamado', 'descobrir_chamado', 'chamado'
+    )
+    and lower(coalesce(jm.completion_type, 'manual')) not in ('spiritual_gifts_test', 'gifts_test')
+    and translate(lower(coalesce(jm.display_name, '')), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')
+        !~ '(descoberta do chamado|descoberta de chamado|descobrir chamado|teste de dons|descoberta de dons|descobrir dons|dons espirituais|dons ministeriais)'
   order by jm.position asc
   limit 1;
 

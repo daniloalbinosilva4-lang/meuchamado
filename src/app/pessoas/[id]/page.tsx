@@ -58,6 +58,7 @@ import {
   getChurchJourneyMilestones,
   getChurchSmallGroupTerm,
   getPersonJourneyWithMilestones,
+  isSpiritualGiftsMilestone,
   type ChurchJourneyStage,
 } from "@/lib/journey/church-journey-service";
 
@@ -821,7 +822,12 @@ export default async function PersonJourneyPage({
       if (
         targetStage &&
         !targetStage.isArchived &&
-        targetStage.status === "current"
+        targetStage.status === "current" &&
+        !isSpiritualGiftsMilestone({
+          internalKey: targetStage.internalKey,
+          completionType: targetStage.completionType,
+          displayName: targetStage.name,
+        })
       ) {
         milestoneToComplete = {
           personJourneyId: journeyData.id,
@@ -1384,7 +1390,11 @@ export default async function PersonJourneyPage({
                               <span className="inline-block text-[8px] font-bold text-[#8B7139] bg-[#C4A35A]/15 px-1.5 py-0.5 rounded">
                                 Opcional
                               </span>
-                            ) : (stage.completionType === "spiritual_gifts_test" || stage.internalKey === "spiritual_gifts_test") ? (
+                            ) : isSpiritualGiftsMilestone({
+                                internalKey: stage.internalKey,
+                                completionType: stage.completionType,
+                                displayName: stage.name,
+                              }) ? (
                               <span className="inline-flex items-center gap-0.5 text-[8px] font-bold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200">
                                 <Lock className="h-2 w-2" /> Dons
                               </span>
@@ -1465,7 +1475,11 @@ export default async function PersonJourneyPage({
                                     Opcional
                                   </span>
                                 )}
-                                {(stage.completionType === "spiritual_gifts_test" || stage.internalKey === "spiritual_gifts_test") && (
+                                {isSpiritualGiftsMilestone({
+                                  internalKey: stage.internalKey,
+                                  completionType: stage.completionType,
+                                  displayName: stage.name,
+                                }) && (
                                   <span className="inline-flex items-center gap-0.5 text-[8px] font-bold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200">
                                     <Lock className="h-2 w-2" /> Dons
                                   </span>

@@ -106,9 +106,16 @@ begin
     raise exception 'A etapa informada não foi encontrada na jornada da pessoa.';
   end if;
 
-  if current_milestone_key in ('spiritual_gifts_test', 'spiritual_gifts', 'descobrir_dons')
-     or coalesce(current_completion_type, 'manual') in ('spiritual_gifts_test', 'gifts_test') then
-    raise exception 'O marco Teste de Dons possui ciclo de vida automatizado e não pode ser iniciado manualmente. Direcione o membro para responder ao questionário oficial.';
+  if lower(replace(replace(coalesce(current_milestone_key, ''), '-', '_'), ' ', '_')) in (
+       'spiritual_gifts_test', 'spiritual_gifts', 'gifts_test',
+       'descobrir_dons', 'descoberta_de_dons', 'descoberta_dons',
+       'teste_de_dons', 'teste_dons', 'dons', 'dons_espirituais', 'dons_ministeriais',
+       'calling_discovery', 'descoberta_do_chamado', 'descoberta_chamado', 'descobrir_chamado', 'chamado'
+     )
+     or lower(coalesce(current_completion_type, 'manual')) in ('spiritual_gifts_test', 'gifts_test')
+     or translate(lower(coalesce(current_milestone_name, '')), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')
+        ~ '(descoberta do chamado|descoberta de chamado|descobrir chamado|teste de dons|descoberta de dons|descobrir dons|dons espirituais|dons ministeriais)' then
+    raise exception 'Esta etapa é concluída automaticamente quando o membro finaliza o Teste de Dons Espirituais e não pode ser iniciada manualmente. Direcione o membro para responder ao questionário oficial.';
   end if;
 
   select pjm.id, pjm.status
@@ -287,10 +294,17 @@ begin
     raise exception 'A etapa informada não foi encontrada na jornada da pessoa.';
   end if;
 
-  -- REGRA P0: Bloqueio estrito no servidor para conclusão manual do Teste de Dons
-  if current_milestone_key in ('spiritual_gifts_test', 'spiritual_gifts', 'descobrir_dons')
-     or coalesce(current_completion_type, 'manual') in ('spiritual_gifts_test', 'gifts_test') then
-    raise exception 'O marco Teste de Dons NÃO pode ser concluído manualmente por líderes ou administradores. A conclusão ocorre exclusivamente de forma automática após a finalização legítima do teste pelo membro.';
+  -- REGRA P0: Bloqueio estrito no servidor para conclusão manual do Teste de Dons / Descoberta do Chamado
+  if lower(replace(replace(coalesce(current_milestone_key, ''), '-', '_'), ' ', '_')) in (
+       'spiritual_gifts_test', 'spiritual_gifts', 'gifts_test',
+       'descobrir_dons', 'descoberta_de_dons', 'descoberta_dons',
+       'teste_de_dons', 'teste_dons', 'dons', 'dons_espirituais', 'dons_ministeriais',
+       'calling_discovery', 'descoberta_do_chamado', 'descoberta_chamado', 'descobrir_chamado', 'chamado'
+     )
+     or lower(coalesce(current_completion_type, 'manual')) in ('spiritual_gifts_test', 'gifts_test')
+     or translate(lower(coalesce(current_milestone_name, '')), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')
+        ~ '(descoberta do chamado|descoberta de chamado|descobrir chamado|teste de dons|descoberta de dons|descobrir dons|dons espirituais|dons ministeriais)' then
+    raise exception 'Esta etapa é concluída automaticamente quando o membro finaliza o Teste de Dons Espirituais. O marco Teste de Dons NÃO pode ser concluído manualmente.';
   end if;
 
   select pjm.id, pjm.status
@@ -375,8 +389,15 @@ begin
     and pjm.status = 'in_progress'
     and jm.is_active = true
     and coalesce(jm.is_archived, false) = false
-    and jm.internal_key not in ('spiritual_gifts_test', 'spiritual_gifts', 'descobrir_dons')
-    and coalesce(jm.completion_type, 'manual') not in ('spiritual_gifts_test', 'gifts_test')
+    and lower(replace(replace(coalesce(jm.internal_key, ''), '-', '_'), ' ', '_')) not in (
+      'spiritual_gifts_test', 'spiritual_gifts', 'gifts_test',
+      'descobrir_dons', 'descoberta_de_dons', 'descoberta_dons',
+      'teste_de_dons', 'teste_dons', 'dons', 'dons_espirituais', 'dons_ministeriais',
+      'calling_discovery', 'descoberta_do_chamado', 'descoberta_chamado', 'descobrir_chamado', 'chamado'
+    )
+    and lower(coalesce(jm.completion_type, 'manual')) not in ('spiritual_gifts_test', 'gifts_test')
+    and translate(lower(coalesce(jm.display_name, '')), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')
+        !~ '(descoberta do chamado|descoberta de chamado|descobrir chamado|teste de dons|descoberta de dons|descobrir dons|dons espirituais|dons ministeriais)'
   order by jm.position asc
   limit 1;
 

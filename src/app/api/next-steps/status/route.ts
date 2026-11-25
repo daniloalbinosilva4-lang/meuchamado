@@ -4,6 +4,10 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  isSpiritualGiftsMilestone,
+  SPIRITUAL_GIFTS_MANUAL_BLOCK_MESSAGE,
+} from "@/lib/journey/spiritual-gifts-milestone";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -279,6 +283,36 @@ export async function handleChangeStatus(
   let error;
 
   if (targetStatus === "completed") {
+    // REGRA CRÍTICA P0: Próximo passo nunca pode concluir manualmente Teste de Dons / Descoberta do Chamado
+    if (milestoneId && typeof (supabase as { from?: unknown }).from === "function") {
+      try {
+        const res = await (supabase as any)
+          .from("journey_milestones")
+          .select("internal_key, completion_type, display_name")
+          .eq("id", milestoneId)
+          .maybeSingle();
+        let targetMilestone = !res?.error ? res?.data : null;
+        if (!targetMilestone && res?.error) {
+          const legacyRes = await (supabase as any)
+            .from("journey_milestones")
+            .select("internal_key, display_name")
+            .eq("id", milestoneId)
+            .maybeSingle();
+          targetMilestone = legacyRes?.data ?? null;
+        }
+        if (isSpiritualGiftsMilestone(targetMilestone)) {
+          return NextResponse.json(
+            {
+              message: SPIRITUAL_GIFTS_MANUAL_BLOCK_MESSAGE,
+            },
+            { status: 400 },
+          );
+        }
+      } catch {
+        // RPC complete_journey_milestone também reforça a Regra P0 no banco
+      }
+    }
+
     const res = await supabase.rpc(
       "complete_next_step_with_optional_milestone",
       {
