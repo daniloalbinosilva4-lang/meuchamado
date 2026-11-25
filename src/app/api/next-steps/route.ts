@@ -4,6 +4,10 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  enforceApiWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +20,7 @@ export type CreateNextStepDependencies = {
     ) => Promise<{ data: unknown; error: { message: string } | null }>;
   };
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -296,6 +301,18 @@ export async function handleCreateNextStep(
         status: contextResult.reason === "unauthenticated" ? 401 : 403,
       },
     );
+  }
+
+  const billingBlock = await enforceApiWriteBillingGuard(
+    contextResult.context,
+    request,
+    {
+      supabaseClient: deps.supabaseClient,
+      accessStateOverride: deps.billingAccessState,
+    },
+  );
+  if (billingBlock) {
+    return billingBlock;
   }
 
   const milestoneId =

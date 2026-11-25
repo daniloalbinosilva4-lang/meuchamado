@@ -5,6 +5,10 @@ import {
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
 import {
+  enforceApiWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
+import {
   isSpiritualGiftsMilestone,
   SPIRITUAL_GIFTS_MANUAL_BLOCK_MESSAGE,
 } from "@/lib/journey/spiritual-gifts-milestone";
@@ -20,6 +24,7 @@ export type ChangeStatusDependencies = {
     ) => Promise<{ data: unknown; error: { message: string } | null }>;
   };
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -277,6 +282,18 @@ export async function handleChangeStatus(
         status: contextResult.reason === "unauthenticated" ? 401 : 403,
       },
     );
+  }
+
+  const billingBlock = await enforceApiWriteBillingGuard(
+    contextResult.context,
+    request,
+    {
+      supabaseClient: deps.supabaseClient,
+      accessStateOverride: deps.billingAccessState,
+    },
+  );
+  if (billingBlock) {
+    return billingBlock;
   }
 
   let data;

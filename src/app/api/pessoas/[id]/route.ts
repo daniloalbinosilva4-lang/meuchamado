@@ -4,6 +4,10 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  enforceApiWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
@@ -13,6 +17,7 @@ export interface PessoaDetailDependencies {
   supabaseClient?: unknown;
   adminSupabaseClient?: unknown;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 }
 
@@ -327,6 +332,15 @@ export async function handleUpdatePerson(
       { message: "Você não possui permissão para editar os dados desta pessoa." },
       { status: 403 }
     );
+  }
+
+  const billingBlock = await enforceApiWriteBillingGuard(context, request, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminSupabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return billingBlock;
   }
 
   const supabase = (deps?.supabaseClient ?? (await createServerSupabaseClient())) as GenericSupabaseClient;

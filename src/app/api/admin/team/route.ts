@@ -3,6 +3,7 @@ import {
   type NextRequest,
 } from "next/server";
 import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
+import { enforceApiWriteBillingGuard } from "@/lib/billing/guard";
 import {
   createTeamInvitationToken,
   digestTeamInvitationToken,
@@ -241,6 +242,14 @@ export async function POST(
 
   if ("error" in context) {
     return context.error;
+  }
+
+  const billingBlock = await enforceApiWriteBillingGuard(
+    { churchId: context.membership.church_id, role: context.membership.role },
+    request,
+  );
+  if (billingBlock) {
+    return billingBlock;
   }
 
   let body: TeamRequestBody;
@@ -534,6 +543,14 @@ export async function PATCH(
 
   if ("error" in context) {
     return context.error;
+  }
+
+  const billingBlock = await enforceApiWriteBillingGuard(
+    { churchId: context.membership.church_id, role: context.membership.role },
+    request,
+  );
+  if (billingBlock) {
+    return billingBlock;
   }
 
   let body: TeamRequestBody;

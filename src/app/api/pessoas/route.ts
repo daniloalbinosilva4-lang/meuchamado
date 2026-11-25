@@ -4,6 +4,10 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  enforceApiWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
@@ -13,6 +17,7 @@ export interface PessoasRouteDependencies {
   supabaseClient?: unknown;
   adminSupabaseClient?: unknown;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 }
 
@@ -273,6 +278,15 @@ export async function handleCreatePerson(
       { message: "Você não possui permissão para cadastrar pessoas." },
       { status: 403 }
     );
+  }
+
+  const billingBlock = await enforceApiWriteBillingGuard(context, request, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminSupabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return billingBlock;
   }
 
   const payload = {

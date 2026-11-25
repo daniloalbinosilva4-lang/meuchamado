@@ -4,6 +4,10 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  enforceApiWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +15,7 @@ export const dynamic = "force-dynamic";
 export interface MinisteriosDependencies {
   supabaseClient?: unknown;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 }
 
@@ -202,6 +207,14 @@ export async function handleCreateMinistry(
   const isAuthorized = ["owner", "administrator", "pastor"].includes(context.role);
   if (!isAuthorized) {
     return NextResponse.json({ message: "Você não possui permissão para criar ministérios." }, { status: 403 });
+  }
+
+  const billingBlock = await enforceApiWriteBillingGuard(context, request, {
+    supabaseClient: deps?.supabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return billingBlock;
   }
 
   const supabase = (deps?.supabaseClient ?? (await createServerSupabaseClient())) as GenericSupabaseClient;

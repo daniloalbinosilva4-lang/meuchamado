@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { resolveCurrentChurchContext, type CurrentChurchContextResult } from "@/lib/auth/require-current-church-context";
+import { enforceActionWriteBillingGuard, type BillingAccessStateRow } from "@/lib/billing/guard";
 
 export type MinistryActionDependencies = {
   supabaseClient?: unknown;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -55,6 +57,14 @@ export async function createMinistry(formData: FormData, deps?: MinistryActionDe
   const isAuthorized = ["owner", "administrator", "pastor"].includes(context.role);
   if (!isAuthorized) {
     return { error: "Você não tem permissão para gerenciar ministérios." };
+  }
+
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
   }
 
   const { error } = await supabase

@@ -7,6 +7,10 @@ import {
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
 import {
+  enforceActionWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
+import {
   hasFinancialAccess,
   type FinancialPaymentMethod,
   type FinancialTransactionStatus,
@@ -20,6 +24,7 @@ export type FinanceActionDeps = {
   supabaseClient?: any;
   contextResult?: CurrentChurchContextResult;
   financialMetadataOverride?: Record<string, unknown> | null;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -49,6 +54,14 @@ async function verifyFinancialAuthorization(
       error: "Acesso financeiro restrito a proprietários, administradores e perfil financeiro autorizado.",
       context: null,
     };
+  }
+
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, context: null };
   }
 
   return { error: null, context };

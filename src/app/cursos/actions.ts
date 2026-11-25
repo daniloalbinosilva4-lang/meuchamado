@@ -6,6 +6,10 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  enforceActionWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
 import { calculateStudentProgress } from "@/types/course";
 
 const UUID_REGEX =
@@ -14,6 +18,7 @@ const UUID_REGEX =
 export type CourseActionDeps = {
   supabaseClient?: any;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -54,6 +59,13 @@ export async function createCourseAction(
     return { error: "Sessão inválida ou acesso negado." };
   }
   const { context } = ctxRes;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   if (!COURSE_MANAGERS.includes(context.role)) {
     return { error: "Permissão insuficiente para criar cursos." };
   }
@@ -120,6 +132,13 @@ export async function enrollInCourseAction(
     return { error: "Sessão inválida ou acesso negado." };
   }
   const { context } = ctxRes;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   if (!COURSE_MANAGERS.includes(context.role)) {
     return { error: "Permissão insuficiente para matricular alunos." };
   }
@@ -185,6 +204,13 @@ export async function updateCourseProgressAction(
     return { error: "Sessão inválida ou acesso negado." };
   }
   const { context } = ctxRes;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   if (!COURSE_MANAGERS.includes(context.role)) {
     return { error: "Permissão insuficiente para atualizar progresso de curso." };
   }

@@ -168,6 +168,7 @@ export async function proxy(request: NextRequest) {
     const isExempt =
       pathname === "/preview-access" ||
       pathname === "/api/preview-barrier" ||
+      pathname === "/api/webhooks/mercadopago" ||
       pathname.startsWith("/icon") ||
       pathname.startsWith("/apple-icon") ||
       pathname.startsWith("/_next/") ||

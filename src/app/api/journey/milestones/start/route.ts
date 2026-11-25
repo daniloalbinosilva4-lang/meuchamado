@@ -4,6 +4,10 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  enforceApiWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
 import { startMilestoneServerFallback } from "@/lib/journey/independent-milestone-lifecycle";
 import {
   isSpiritualGiftsMilestone,
@@ -23,6 +27,7 @@ export type StartMilestoneDependencies = {
   };
   adminSupabaseClient?: unknown;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -197,6 +202,19 @@ export async function handleStartMilestone(
         status: contextResult.reason === "unauthenticated" ? 401 : 403,
       },
     );
+  }
+
+  const billingBlock = await enforceApiWriteBillingGuard(
+    contextResult.context,
+    request,
+    {
+      supabaseClient: deps.supabaseClient,
+      adminSupabaseClient: deps.adminSupabaseClient,
+      accessStateOverride: deps.billingAccessState,
+    },
+  );
+  if (billingBlock) {
+    return billingBlock;
   }
 
   // REGRA CRÍTICA P0: Bloqueio estrito no servidor para início manual do Teste de Dons / Descoberta do Chamado

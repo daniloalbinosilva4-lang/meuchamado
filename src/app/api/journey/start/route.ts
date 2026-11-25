@@ -4,6 +4,10 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  enforceApiWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
 import { getChurchSmallGroupTerm } from "@/lib/journey/church-journey-service";
 import { validateRetroactiveCompletedMilestones } from "@/lib/journey/milestone-guards";
 import { resolveActorPersonId } from "@/lib/journey/independent-milestone-lifecycle";
@@ -46,6 +50,7 @@ export type StartJourneyDependencies = {
     };
   };
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -168,6 +173,15 @@ export async function handleStartJourney(
       { message: "Você não possui permissão para iniciar jornadas nesta igreja." },
       { status: 403, headers: { "Cache-Control": "no-store" } },
     );
+  }
+
+  const billingBlock = await enforceApiWriteBillingGuard(context, request, {
+    supabaseClient: deps.supabaseClient,
+    adminSupabaseClient: deps.adminSupabaseClient,
+    accessStateOverride: deps.billingAccessState,
+  });
+  if (billingBlock) {
+    return billingBlock;
   }
 
   // Admin client para mutações com privilégios de integridade e RLS

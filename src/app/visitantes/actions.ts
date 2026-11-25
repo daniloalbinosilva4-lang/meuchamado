@@ -7,6 +7,10 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  enforceActionWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
 import type {
   VisitorConsentStatus,
   VisitorChannelPreference,
@@ -19,6 +23,7 @@ export type VisitorActionDependencies = {
   supabaseClient?: unknown;
   adminClient?: unknown;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -220,6 +225,14 @@ export async function registerVisitorAction(formData: FormData, deps?: VisitorAc
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   const isAuthorized = ["owner", "administrator", "pastor", "leader", "volunteer"].includes(context.role);
   if (!isAuthorized) {
     return { error: "Você não possui permissão para cadastrar visitantes." };
@@ -508,6 +521,14 @@ export async function revokeVisitorConsentAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   const isAuthorized = ["owner", "administrator", "pastor", "leader"].includes(context.role);
   if (!isAuthorized) {
     return { error: "Você não possui permissão para revogar consentimento de contato." };
@@ -621,6 +642,14 @@ export async function convertVisitorToMemberAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   const isAuthorized = ["owner", "administrator", "pastor"].includes(context.role);
   if (!isAuthorized) {
     return { error: "Você não possui permissão para converter visitantes em membros." };
@@ -738,6 +767,14 @@ export async function registerWelcomeAttemptAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   const isAuthorized = ["owner", "administrator", "pastor", "leader", "volunteer"].includes(context.role);
   if (!isAuthorized) {
     return { error: "Você não possui permissão para registrar tentativas de acolhimento." };
@@ -978,6 +1015,14 @@ export async function escalateWelcomeStepAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   const isAuthorized = ["owner", "administrator", "pastor", "leader"].includes(context.role);
   if (!isAuthorized) {
     return { error: "Apenas liderança ou pastores podem atribuir ou escalar responsáveis." };

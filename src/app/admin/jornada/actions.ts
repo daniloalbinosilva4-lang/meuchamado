@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { resolveCurrentChurchContext } from "@/lib/auth/require-current-church-context";
+import { enforceActionWriteBillingGuard } from "@/lib/billing/guard";
 import { normalizeSmallGroupTerm } from "@/lib/small-group-term";
 import {
   applyJourneyModelTemplateFallback,
@@ -54,6 +55,10 @@ export async function createChurchJourneyMilestoneAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context);
+  if (billingBlock) {
+    return { success: false, error: billingBlock.error };
+  }
   const churchId = input.churchId || context.churchId;
 
   if (churchId !== context.churchId) {
@@ -135,6 +140,10 @@ export async function updateChurchJourneyMilestoneAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context);
+  if (billingBlock) {
+    return { success: false, error: billingBlock.error };
+  }
   const churchId = input.churchId || context.churchId;
 
   if (churchId !== context.churchId) {
@@ -218,6 +227,10 @@ export async function reorderChurchJourneyMilestonesAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context);
+  if (billingBlock) {
+    return { success: false, error: billingBlock.error };
+  }
   const churchId = input.churchId || context.churchId;
 
   if (churchId !== context.churchId) {
@@ -277,6 +290,10 @@ export async function archiveChurchJourneyMilestoneAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context);
+  if (billingBlock) {
+    return { success: false, error: billingBlock.error };
+  }
   const churchId = input.churchId || context.churchId;
 
   if (churchId !== context.churchId) {
@@ -336,6 +353,10 @@ export async function restoreChurchJourneyMilestoneAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context);
+  if (billingBlock) {
+    return { success: false, error: billingBlock.error };
+  }
   const churchId = input.churchId || context.churchId;
 
   if (churchId !== context.churchId) {
@@ -395,6 +416,10 @@ export async function applyJourneyModelTemplateAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context);
+  if (billingBlock) {
+    return { success: false, error: billingBlock.error };
+  }
   const churchId = input.churchId || context.churchId;
 
   if (churchId !== context.churchId) {
@@ -535,6 +560,10 @@ export async function updateChurchSmallGroupTermAction(input: {
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context);
+  if (billingBlock) {
+    return { success: false, error: billingBlock.error };
+  }
   const churchId = input.churchId || context.churchId;
 
   if (churchId !== context.churchId) {

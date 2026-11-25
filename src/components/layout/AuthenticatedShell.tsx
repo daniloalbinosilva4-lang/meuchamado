@@ -4,22 +4,27 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  AlertTriangle,
   BarChart3,
   BookOpen,
   Building2,
   CalendarDays,
+  Clock3,
   Compass,
+  CreditCard,
   HeartHandshake,
   Home,
   LayoutDashboard,
   LayoutGrid,
   LoaderCircle,
+  Lock,
   Mail,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Route,
   Settings,
+  ShieldAlert,
   Sparkles,
   UserRoundCheck,
   Users,
@@ -27,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import type { EligibleChurch } from "@/lib/auth/require-current-church-context";
+import type { BillingAccessPolicy, SubscriptionStatus } from "@/lib/billing";
 import { Logo } from "@/components/brand/Logo";
 import { SignOutButton } from "@/components/auth/SignOutButton";
 import {
@@ -35,12 +41,23 @@ import {
   type SidebarIconName,
 } from "@/lib/navigation/sidebar";
 
+export interface BillingShellAccessState {
+  provisioned: boolean;
+  status: SubscriptionStatus;
+  daysRemainingInTrial: number;
+  daysOverdue: number;
+  trialEndsAt: string | null;
+  currentPeriodEnd: string | null;
+  policy: BillingAccessPolicy;
+}
+
 interface AuthenticatedShellProps {
   role: string;
   churchName?: string | null;
   currentChurchId?: string | null;
   availableChurches?: EligibleChurch[];
   userName?: string | null;
+  billingAccess?: BillingShellAccessState | null;
   children: React.ReactNode;
 }
 
@@ -86,6 +103,8 @@ function SidebarIcon({ name, className }: { name: SidebarIconName; className?: s
       return <Mail className={className} />;
     case "wallet":
       return <Wallet className={className} />;
+    case "credit-card":
+      return <CreditCard className={className} />;
     case "settings":
       return <Settings className={className} />;
   }
@@ -97,32 +116,65 @@ export function AuthenticatedShell({
   currentChurchId: propCurrentChurchId,
   availableChurches: propAvailableChurches,
   userName,
+  billingAccess: propBillingAccess,
   children,
 }: AuthenticatedShellProps) {
   const pathname = usePathname();
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [churches, setChurches] = useState<EligibleChurch[]>(propAvailableChurches ?? []);
-  const [activeChurchId, setActiveChurchId] = useState<string>(propCurrentChurchId ?? "");
+  const [mobileOpenPath, setMobileOpenPath] = useState<string | null>(null);
+  const [fetchedChurches, setFetchedChurches] = useState<EligibleChurch[]>([]);
+  const [selectedChurchId, setSelectedChurchId] = useState<string>("");
   const [isSwitchingChurch, setIsSwitchingChurch] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
-  const [navigatingHref, setNavigatingHref] = useState<string | null>(null);
+  const [navState, setNavState] = useState<{ fromPath: string; href: string } | null>(null);
+  const [fetchedBillingAccess, setFetchedBillingAccess] = useState<BillingShellAccessState | null>(
+    null,
+  );
+
+  const mobileOpen = mobileOpenPath === pathname;
+  const setMobileOpen = (open: boolean) => setMobileOpenPath(open ? pathname : null);
+  const navigatingHref = navState?.fromPath === pathname ? navState.href : null;
+  const setNavigatingHref = (href: string | null) =>
+    setNavState(href ? { fromPath: pathname, href } : null);
+
+  const churches =
+    propAvailableChurches && propAvailableChurches.length > 0
+      ? propAvailableChurches
+      : fetchedChurches;
+  const activeChurchId = selectedChurchId || propCurrentChurchId || "";
+  const billingAccess =
+    propBillingAccess !== undefined ? propBillingAccess : fetchedBillingAccess;
 
   const sections = getSidebarSectionsForRole(role);
   const roleLabel = ROLE_LABELS[role] ?? role;
+  const isBillingPage = pathname === "/assinatura" || pathname.startsWith("/assinatura/");
 
   useEffect(() => {
-    setMobileOpen(false);
-    setNavigatingHref(null);
-  }, [pathname]);
-
-  useEffect(() => {
-    if (propCurrentChurchId) {
-      setActiveChurchId(propCurrentChurchId);
+    if (propBillingAccess !== undefined) {
+      return;
     }
 
+    let cancelled = false;
+    fetch("/api/billing/access-state", {
+      cache: "no-store",
+      credentials: "same-origin",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data || !data.policy) return;
+        setFetchedBillingAccess(data as BillingShellAccessState);
+      })
+      .catch(() => {
+        // Silencioso em testes unitários sem servidor HTTP
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [propBillingAccess, activeChurchId]);
+
+  useEffect(() => {
     if (propAvailableChurches && propAvailableChurches.length > 0) {
-      setChurches(propAvailableChurches);
       return;
     }
 
@@ -134,9 +186,9 @@ export function AuthenticatedShell({
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data || !Array.isArray(data.churches)) return;
-        setChurches(data.churches);
+        setFetchedChurches(data.churches);
         if (data.currentChurchId) {
-          setActiveChurchId(data.currentChurchId);
+          setSelectedChurchId(data.currentChurchId);
         }
       })
       .catch(() => {
@@ -146,7 +198,7 @@ export function AuthenticatedShell({
     return () => {
       cancelled = true;
     };
-  }, [propAvailableChurches, propCurrentChurchId]);
+  }, [propAvailableChurches]);
 
   async function handleSidebarChurchSwitch(nextChurchId: string) {
     if (!nextChurchId || nextChurchId === activeChurchId) return;
@@ -176,7 +228,7 @@ export function AuthenticatedShell({
         setIsSwitchingChurch(false);
         return;
       }
-      setActiveChurchId(nextChurchId);
+      setSelectedChurchId(nextChurchId);
       // Em páginas de detalhe por UUID de outra igreja, redireciona para /painel para evitar 404 cross-tenant
       if (/^\/(pessoas|lifes|ministerios)\/[^/]+/.test(pathname)) {
         window.location.href = "/painel";
@@ -409,7 +461,145 @@ export function AuthenticatedShell({
       )}
 
       {/* Área de conteúdo principal com respiro inferior para nunca colidir com o banner de Staging */}
-      <div className="min-w-0 flex-1 overflow-x-hidden pb-16">{children}</div>
+      <div
+        className="min-w-0 flex-1 overflow-x-hidden pb-16"
+        data-billing-restricted={
+          billingAccess?.provisioned &&
+          billingAccess.policy.showRestrictedBanner &&
+          !isBillingPage
+            ? "true"
+            : undefined
+        }
+      >
+        {/* Banner discreto nos últimos 7 dias do Trial — apenas owner e administrator */}
+        {billingAccess?.provisioned &&
+          billingAccess.policy.showTrialBanner &&
+          !isBillingPage && (
+            <div
+              role="status"
+              className="border-b border-sky-200 bg-sky-50 px-4 py-2.5 text-xs text-sky-950 lg:px-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-semibold">
+                  <Clock3 className="h-4 w-4 shrink-0 text-sky-700" />
+                  <span>
+                    Período de avaliação gratuita termina em{" "}
+                    <strong>
+                      {billingAccess.daysRemainingInTrial}{" "}
+                      {billingAccess.daysRemainingInTrial === 1 ? "dia" : "dias"}
+                    </strong>
+                    . Escolha seu plano para manter o acesso sem interrupções.
+                  </span>
+                </div>
+                <Link
+                  href="/assinatura"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#0B1D36] px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-[#122B4A]"
+                >
+                  <CreditCard className="h-3.5 w-3.5 text-[#D4AF37]" />
+                  <span>Gerenciar assinatura</span>
+                </Link>
+              </div>
+            </div>
+          )}
+
+        {/* Banner de pendência (past_due) — EXCLUSIVAMENTE para owner e administrator */}
+        {billingAccess?.provisioned &&
+          billingAccess.policy.showPastDueBanner &&
+          !isBillingPage && (
+            <div
+              role="alert"
+              className="border-b border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 lg:px-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 font-semibold">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+                  <span>
+                    Identificamos pendência na assinatura da igreja
+                    {billingAccess.daysOverdue > 0
+                      ? ` (${billingAccess.daysOverdue} ${billingAccess.daysOverdue === 1 ? "dia" : "dias"} em atraso)`
+                      : ""}
+                    . Regularize para evitar restrição de cadastros e edições.
+                  </span>
+                </div>
+                <Link
+                  href="/assinatura"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-3.5 py-1.5 text-[11px] font-black text-white transition hover:bg-amber-800"
+                >
+                  <CreditCard className="h-3.5 w-3.5" />
+                  <span>Regularizar em /assinatura</span>
+                </Link>
+              </div>
+            </div>
+          )}
+
+        {/* Faixa de modo somente leitura (restricted) */}
+        {billingAccess?.provisioned &&
+          billingAccess.policy.showRestrictedBanner &&
+          !isBillingPage && (
+            <div
+              role="alert"
+              className="border-b border-orange-300 bg-orange-50 px-4 py-3 text-xs text-orange-950 lg:px-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 font-semibold">
+                  <Lock className="h-4 w-4 shrink-0 text-orange-700" />
+                  <span>
+                    <strong>Modo somente leitura:</strong> criações e edições estão
+                    temporariamente bloqueadas por pendência financeira da assinatura.
+                  </span>
+                </div>
+                {billingAccess.policy.canAccessBilling ? (
+                  <Link
+                    href="/assinatura"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-orange-700 px-3.5 py-1.5 text-[11px] font-black text-white transition hover:bg-orange-800"
+                  >
+                    <CreditCard className="h-3.5 w-3.5" />
+                    <span>Regularizar assinatura</span>
+                  </Link>
+                ) : (
+                  <span className="text-[11px] font-bold text-orange-800">
+                    Contate o administrador da igreja.
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+        {/* Bloqueio focado em regularização financeira (suspended) fora de /assinatura */}
+        {billingAccess?.provisioned &&
+        billingAccess.policy.requiresRegularizationFocus &&
+        !isBillingPage ? (
+          <main className="flex min-h-[calc(100vh-4rem)] items-center justify-center px-5 py-12">
+            <div className="w-full max-w-xl rounded-3xl border border-rose-200 bg-white p-8 text-center shadow-sm">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-700">
+                <ShieldAlert className="h-7 w-7" />
+              </div>
+              <h1 className="mt-5 text-2xl font-black tracking-tight text-[#0B1D36]">
+                Assinatura Suspensa — Regularização Necessária
+              </h1>
+              <p className="mt-3 text-sm leading-6 text-slate-600">
+                {billingAccess.policy.canAccessBilling
+                  ? "O acesso operacional desta igreja foi pausado temporariamente por pendência financeira. Todos os dados permanecem preservados com segurança e o acesso completo é reativado automaticamente após o pagamento."
+                  : "O acesso operacional desta igreja está temporariamente pausado por pendência na assinatura. Entre em contato com o proprietário ou administrador da igreja para regularização."}
+              </p>
+
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                {billingAccess.policy.canAccessBilling && (
+                  <Link
+                    href="/assinatura"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#0B1D36] px-5 py-3 text-sm font-black text-white shadow-xs transition hover:bg-[#122B4A]"
+                  >
+                    <CreditCard className="h-4 w-4 text-[#D4AF37]" />
+                    <span>Regularizar Assinatura Agora</span>
+                  </Link>
+                )}
+              </div>
+            </div>
+          </main>
+        ) : (
+          children
+        )}
+      </div>
     </div>
   );
 }

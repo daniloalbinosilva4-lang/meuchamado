@@ -7,12 +7,17 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  enforceActionWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
 import type { CaregiverProfileStatus } from "@/types/caregiver";
 
 export type CaregiverActionDependencies = {
   supabaseClient?: unknown;
   adminClient?: unknown;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -134,6 +139,14 @@ export async function upsertCaregiverProfileAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   if (!["owner", "administrator", "pastor", "leader"].includes(context.role)) {
     return { error: "Apenas liderança ou pastores podem aprovar ou gerenciar cuidadores." };
   }
@@ -368,6 +381,14 @@ export async function assignCaregiverAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   if (!["owner", "administrator", "pastor", "leader"].includes(context.role)) {
     return { error: "Apenas liderança ou pastores podem designar cuidadores de referência." };
   }
@@ -517,6 +538,14 @@ export async function registerCaregiverFollowUpAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   const writeClient = resolveWriteClient(deps, supabase);
   const rpcClient = (typeof supabase?.rpc === "function"
     ? supabase

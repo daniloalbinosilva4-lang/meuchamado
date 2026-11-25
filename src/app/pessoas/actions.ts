@@ -8,6 +8,10 @@ import {
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
 import {
+  enforceActionWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
+import {
   getChurchJourneyMilestones,
   getChurchSmallGroupTerm,
 } from "@/lib/journey/church-journey-service";
@@ -21,6 +25,7 @@ export type PessoaActionDependencies = {
   supabaseClient?: unknown;
   adminClient?: unknown;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -167,6 +172,14 @@ export async function createPerson(formData: FormData, deps?: PessoaActionDepend
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   const isAuthorized = ["owner", "administrator", "pastor"].includes(context.role);
   if (!isAuthorized) {
     return { error: "Você não possui permissão para cadastrar pessoas." };
@@ -525,6 +538,14 @@ export async function updatePerson(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   const isAuthorized = ["owner", "administrator", "pastor"].includes(context.role);
   if (!isAuthorized) {
     return { error: "Você não possui permissão para editar os dados desta pessoa." };

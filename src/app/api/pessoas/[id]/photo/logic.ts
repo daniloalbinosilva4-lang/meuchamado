@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { resolveCurrentChurchContext, CurrentChurchContextResult } from "@/lib/auth/require-current-church-context";
+import { enforceApiWriteBillingGuard } from "@/lib/billing/guard";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import sharp from "sharp";
 import { SupabaseClient } from "@supabase/supabase-js";
@@ -220,6 +221,15 @@ export async function executePrepareLogic(
       return NextResponse.json({ message: "Você não possui permissão para editar pessoas." }, { status: 403 });
     }
 
+    const billingBlock = await enforceApiWriteBillingGuard(
+      context,
+      "/api/pessoas/photo",
+      { supabaseClient: injectedSupabase ?? undefined },
+    );
+    if (billingBlock) {
+      return billingBlock;
+    }
+
     const { data: filePath, error } = await supabase.rpc('prepare_profile_photo_upload', {
       p_church_id: contextResult.context.churchId,
       p_person_id: id,
@@ -288,6 +298,15 @@ export async function executePostLogic(
     const canManagePerson = ["owner", "administrator", "pastor"].includes(context.role) || (context.personId !== null && context.personId === id);
     if (!canManagePerson) {
       return NextResponse.json({ message: "Você não possui permissão para editar pessoas." }, { status: 403 });
+    }
+
+    const billingBlock = await enforceApiWriteBillingGuard(
+      context,
+      "/api/pessoas/photo",
+      { supabaseClient: injectedSupabase ?? undefined },
+    );
+    if (billingBlock) {
+      return billingBlock;
     }
 
     // LIMPEZA ÓRFÃ SEGURA
@@ -463,6 +482,15 @@ export async function executeDeleteLogic(
     const canManagePerson = ["owner", "administrator", "pastor"].includes(context.role) || (context.personId !== null && context.personId === id);
     if (!canManagePerson) {
       return NextResponse.json({ message: "Você não possui permissão para editar pessoas." }, { status: 403 });
+    }
+
+    const billingBlock = await enforceApiWriteBillingGuard(
+      context,
+      "/api/pessoas/photo",
+      { supabaseClient: injectedSupabase ?? undefined },
+    );
+    if (billingBlock) {
+      return billingBlock;
     }
 
     const expectedRegex = new RegExp(`^${context.churchId}/${id}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp)$`, 'i');

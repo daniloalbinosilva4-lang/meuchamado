@@ -7,11 +7,16 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  enforceActionWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
 
 export type DiscipleshipActionDependencies = {
   supabaseClient?: unknown;
   adminClient?: unknown;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -88,6 +93,14 @@ export async function assignDisciplerAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   if (!["owner", "administrator", "pastor", "leader"].includes(context.role)) {
     return { error: "Você não possui permissão para atribuir discipulador." };
   }
@@ -278,6 +291,14 @@ export async function recordDiscipleshipMeetingAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   if (!["owner", "administrator", "pastor", "leader", "discipler"].includes(context.role)) {
     return { error: "Você não possui permissão para registrar encontros de discipulado." };
   }

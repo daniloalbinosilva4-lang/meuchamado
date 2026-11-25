@@ -6,6 +6,10 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  enforceActionWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
 import type { AssignmentStatus } from "@/types/scale";
 
 const UUID_REGEX =
@@ -14,6 +18,7 @@ const UUID_REGEX =
 export type ScaleActionDeps = {
   supabaseClient?: any;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -63,6 +68,13 @@ export async function createMinistryScaleAction(
     return { error: "Sessão inválida ou acesso negado." };
   }
   const { context } = ctxRes;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   if (!SCALE_MANAGERS.includes(context.role)) {
     return { error: "Permissão insuficiente para criar escalas ministeriais." };
   }
@@ -124,6 +136,13 @@ export async function assignVolunteerToScaleAction(
     return { error: "Sessão inválida ou acesso negado." };
   }
   const { context } = ctxRes;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   if (!SCALE_MANAGERS.includes(context.role)) {
     return { error: "Permissão insuficiente para alocar voluntários em escalas." };
   }
@@ -231,6 +250,13 @@ export async function updateScaleAssignmentStatusAction(
     return { error: "Sessão inválida ou acesso negado." };
   }
   const { context } = ctxRes;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
 
   const { data: assignment } = await supabase
     .from("scale_assignments")

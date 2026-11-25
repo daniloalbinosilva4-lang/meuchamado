@@ -13,6 +13,7 @@ export type SidebarIconName =
   | "bar-chart-3"
   | "mail"
   | "wallet"
+  | "credit-card"
   | "settings";
 
 export interface SidebarNavItem {
@@ -155,6 +156,13 @@ export const SIDEBAR_SECTIONS: SidebarNavSection[] = [
         label: "Financeiro",
         href: "/financeiro",
         icon: "wallet",
+        allowedRoles: ["owner", "administrator"],
+      },
+      {
+        id: "assinatura",
+        label: "Assinatura",
+        href: "/assinatura",
+        icon: "credit-card",
         allowedRoles: ["owner", "administrator"],
       },
       {

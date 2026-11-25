@@ -6,6 +6,10 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  enforceActionWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
 import { calculateEventCapacity, type ChurchEvent, type EventRegistration } from "@/types/event";
 
 const UUID_REGEX =
@@ -14,6 +18,7 @@ const UUID_REGEX =
 export type EventActionDeps = {
   supabaseClient?: any;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -60,6 +65,13 @@ export async function createEventAction(
     return { error: "Sessão inválida ou acesso negado." };
   }
   const { context } = ctxRes;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   if (!EVENT_MANAGERS.includes(context.role)) {
     return { error: "Permissão insuficiente para criar eventos." };
   }
@@ -124,6 +136,13 @@ export async function registerForEventAction(
     return { error: "Sessão inválida ou acesso negado." };
   }
   const { context } = ctxRes;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   if (!EVENT_MANAGERS.includes(context.role)) {
     return { error: "Permissão insuficiente para inscrever participantes." };
   }
@@ -207,6 +226,13 @@ export async function checkInEventRegistrationAction(
     return { error: "Sessão inválida ou acesso negado." };
   }
   const { context } = ctxRes;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   if (!EVENT_MANAGERS.includes(context.role)) {
     return { error: "Permissão insuficiente para realizar check-in." };
   }

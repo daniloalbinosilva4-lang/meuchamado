@@ -25,3 +25,11 @@ h4,
 .font-display {
   font-family: var(--font-sora), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
+
+/* Bloqueio visual complementar de ações de escrita em modo restricted (enforcement real via HTTP 402 no servidor) */
+[data-billing-restricted="true"] button[type="submit"],
+[data-billing-restricted="true"] [data-billing-write-action="true"] {
+  opacity: 0.48;
+  pointer-events: none;
+  cursor: not-allowed;
+}

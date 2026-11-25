@@ -7,6 +7,10 @@ import {
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
 import {
+  enforceActionWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
+import {
   dispatchTransactionalNotification,
   isResendLiveEnabled,
 } from "@/lib/notifications/service";
@@ -22,6 +26,7 @@ export type CommunicationSegment =
 export type CommunicationActionDeps = {
   supabaseClient?: any;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
   isDryRun?: boolean;
 };
@@ -52,6 +57,14 @@ export async function sendSegmentedCommunicationAction(
   const { context } = ctxRes;
   if (!["owner", "administrator", "pastor", "leader"].includes(context.role)) {
     return { error: "Permissão insuficiente para enviar comunicados." };
+  }
+
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
   }
 
   let recipientPeople: Array<{ id: string; full_name: string; email: string | null }> = [];

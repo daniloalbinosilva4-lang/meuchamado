@@ -5,6 +5,10 @@ import {
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
 import {
+  enforceApiWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
+import {
   calculateJourneyProgress,
   getChurchJourneyMilestones,
   isSpiritualGiftsMilestone,
@@ -24,6 +28,7 @@ export type BatchCompleteDependencies = {
   supabaseClient?: unknown;
   adminSupabaseClient?: any;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -142,6 +147,15 @@ export async function handleBatchCompleteMilestones(
       { message: "Você não possui permissão para concluir etapas desta jornada." },
       { status: 403, headers: { "Cache-Control": "no-store" } },
     );
+  }
+
+  const billingBlock = await enforceApiWriteBillingGuard(context, request, {
+    supabaseClient: deps.supabaseClient,
+    adminSupabaseClient: deps.adminSupabaseClient,
+    accessStateOverride: deps.billingAccessState,
+  });
+  if (billingBlock) {
+    return billingBlock;
   }
 
   const adminClient = (deps.adminSupabaseClient ??

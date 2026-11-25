@@ -7,12 +7,17 @@ import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
 } from "@/lib/auth/require-current-church-context";
+import {
+  enforceActionWriteBillingGuard,
+  type BillingAccessStateRow,
+} from "@/lib/billing/guard";
 import type { LifeRole } from "@/types/life";
 
 export type LifeActionDependencies = {
   supabaseClient?: unknown;
   adminClient?: unknown;
   contextResult?: CurrentChurchContextResult;
+  billingAccessState?: BillingAccessStateRow | null;
   revalidate?: (path: string) => void;
 };
 
@@ -125,6 +130,14 @@ export async function createLifeAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
 
   const isAuthorized = [
     "owner",
@@ -231,6 +244,14 @@ export async function addLifeMemberAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
 
   // 1. Valida se o grupo existe e pertence à igreja ativa
   const { data: life, error: lifeError } = await supabase
@@ -370,6 +391,14 @@ export async function removeLifeMemberAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
 
   // 1. Valida se o grupo existe e pertence à igreja ativa
   const { data: life, error: lifeError } = await supabase
@@ -496,6 +525,14 @@ export async function setLifeLeaderAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
 
   // 1. RBAC estrito na camada de aplicação antes da RPC
   const canManageLeader = ["owner", "administrator", "pastor"].includes(context.role);
@@ -602,6 +639,14 @@ export async function setLifeSecondaryLeaderAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
 
   if (!["owner", "administrator", "pastor"].includes(context.role)) {
     return {
@@ -707,6 +752,14 @@ export async function setLifeAuxiliaryAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
 
   // Invocação estrita da procedure transacional atômica no PostgreSQL (sem fallback REST parcial)
   try {
@@ -809,6 +862,14 @@ export async function updateLifeMemberRoleAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
 
   // Invocação estrita da procedure transacional atômica no PostgreSQL (sem fallback REST parcial)
   try {
@@ -965,6 +1026,14 @@ export async function createPersonAndAddToLifeAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
 
   // Invocação estrita da procedure transacional atômica no PostgreSQL (sem múltiplos REST parciais)
   try {
@@ -1101,6 +1170,14 @@ export async function recordLifeMeetingAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   const { data: life, error: lifeError } = await supabase
     .from("lifes")
     .select("id, church_id, leader_person_id, co_leader_person_id")
@@ -1224,6 +1301,14 @@ export async function multiplyLifeGroupAction(
   }
 
   const { context } = contextResult;
+  const billingBlock = await enforceActionWriteBillingGuard(context, {
+    supabaseClient: deps?.supabaseClient,
+    adminSupabaseClient: deps?.adminClient,
+    accessStateOverride: deps?.billingAccessState,
+  });
+  if (billingBlock) {
+    return { error: billingBlock.error, code: billingBlock.code };
+  }
   const { data: sourceLife, error: sourceError } = await supabase
     .from("lifes")
     .select("id, church_id, leader_person_id, co_leader_person_id")
