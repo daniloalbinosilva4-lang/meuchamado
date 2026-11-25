@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   CheckSquare,
@@ -50,11 +51,32 @@ export function StartJourneyButton({
   smallGroupTerm,
 }: StartJourneyButtonProps) {
   const router = useRouter();
+  const [isMounted, setIsMounted] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [mode, setMode] = useState<"beginner" | "veteran">("beginner");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isSubmitting) {
+        setIsModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isModalOpen, isSubmitting]);
 
   const groupTerm = normalizeSmallGroupTerm(smallGroupTerm);
   const eligibleIds = milestones
@@ -162,13 +184,20 @@ export function StartJourneyButton({
         </div>
       )}
 
-      {isModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="start-journey-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-        >
+      {isMounted &&
+        isModalOpen &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="start-journey-modal-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !isSubmitting) {
+                setIsModalOpen(false);
+              }
+            }}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4"
+          >
           <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto text-left">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-4">
               <div>
@@ -343,8 +372,9 @@ export function StartJourneyButton({
               </Button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </>
   );
 }

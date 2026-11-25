@@ -53,29 +53,56 @@ export default async function LifeDetailPage({ params }: LifeDetailPageProps) {
 
   const { context } = contextResult;
 
-  // 1. Busca o Pequeno Grupo isolado por church_id
-  const { data: life, error: lifeError } = await supabase
-    .from("lifes")
-    .select(
-      "id, church_id, name, leader_person_id, co_leader_person_id, host_name, address, neighborhood, meeting_day, meeting_time, is_active, created_at"
-    )
-    .eq("id", id)
-    .eq("church_id", context.churchId)
-    .maybeSingle();
+  // 1. Busca paralela de grupo, igrejas elegíveis e nomenclatura
+  const [modernLifeRes, availableChurches, churchRes] = await Promise.all([
+    supabase
+      .from("lifes")
+      .select(
+        "id, church_id, name, leader_person_id, secondary_leader_person_id, co_leader_person_id, host_name, address, neighborhood, meeting_day, meeting_time, is_active, created_at"
+      )
+      .eq("id", id)
+      .eq("church_id", context.churchId)
+      .maybeSingle(),
+    getEligibleChurches(supabase, context.authUserId),
+    supabase
+      .from("churches")
+      .select("small_group_term")
+      .eq("id", context.churchId)
+      .maybeSingle(),
+  ]);
+
+  let life: any = modernLifeRes.data;
+  let lifeError = modernLifeRes.error;
+  if (lifeError && lifeError.message?.includes("secondary_leader_person_id")) {
+    const legacyLifeRes = await supabase
+      .from("lifes")
+      .select(
+        "id, church_id, name, leader_person_id, co_leader_person_id, host_name, address, neighborhood, meeting_day, meeting_time, is_active, created_at"
+      )
+      .eq("id", id)
+      .eq("church_id", context.churchId)
+      .maybeSingle();
+    life = legacyLifeRes.data;
+    lifeError = legacyLifeRes.error;
+  }
 
   if (lifeError || !life) {
     notFound();
   }
 
   // 2. Validação RBAC:
-  // Owners, Admins e Pastores gerenciam todos os grupos e podem definir o líder principal.
-  // Líderes gerenciam apenas se forem o líder ou co-líder deste grupo específico.
+  // Owners, Admins e Pastores gerenciam todos os grupos e podem definir a liderança.
+  // Líderes gerenciam apenas se forem 1º líder, 2º líder ou auxiliar deste grupo específico.
   const isPrivileged = ["owner", "administrator", "pastor"].includes(context.role);
   let isAuthorized = isPrivileged;
 
   if (!isAuthorized && context.role === "leader") {
     isAuthorized =
       Boolean(life.leader_person_id && life.leader_person_id === context.personId) ||
+      Boolean(
+        life.secondary_leader_person_id &&
+          life.secondary_leader_person_id === context.personId
+      ) ||
       Boolean(life.co_leader_person_id && life.co_leader_person_id === context.personId);
   }
 
@@ -84,28 +111,17 @@ export default async function LifeDetailPage({ params }: LifeDetailPageProps) {
   }
 
   const canManageLeader = isPrivileged;
-
-  // 3. Lê o termo configurado para pequenos grupos e igrejas elegíveis
-  const availableChurches = await getEligibleChurches(supabase, context.authUserId);
   const currentChurchName =
     availableChurches.find((c) => c.id === context.churchId)?.name ?? "Igreja Ativa";
-  let smallGroupTermRaw: string | null = null;
-  try {
-    const { data: churchData } = await supabase
-      .from("churches")
-      .select("small_group_term")
-      .eq("id", context.churchId)
-      .maybeSingle();
-    smallGroupTermRaw = churchData?.small_group_term ?? null;
-  } catch {
-    smallGroupTermRaw = null;
-  }
+  const smallGroupTermRaw = churchRes.data?.small_group_term ?? null;
   const smallGroupTerms = getSmallGroupTerms(smallGroupTermRaw);
 
-  // 4. Busca líderes e pessoas vinculadas ao grupo
-  const personIdsToFetch = [life.leader_person_id, life.co_leader_person_id].filter(
-    Boolean
-  ) as string[];
+  // 3. Busca líderes e pessoas vinculadas ao grupo
+  const personIdsToFetch = [
+    life.leader_person_id,
+    life.secondary_leader_person_id,
+    life.co_leader_person_id,
+  ].filter(Boolean) as string[];
 
   const [leadersRes, membersRes, availablePeopleRes] = await Promise.all([
     personIdsToFetch.length > 0
@@ -132,6 +148,13 @@ export default async function LifeDetailPage({ params }: LifeDetailPageProps) {
     ? {
         id: life.leader_person_id,
         name: leaderMap.get(life.leader_person_id) ?? "Líder",
+      }
+    : null;
+
+  const secondaryLeaderInfo = life.secondary_leader_person_id
+    ? {
+        id: life.secondary_leader_person_id,
+        name: leaderMap.get(life.secondary_leader_person_id) ?? "2º Líder",
       }
     : null;
 
@@ -266,7 +289,7 @@ export default async function LifeDetailPage({ params }: LifeDetailPageProps) {
       <main className="w-full px-4 py-6 lg:px-6 space-y-6">
         {/* CARTÃO RESUMO DE DETALHES DO GRUPO */}
         <div className="rounded-2xl bg-white border border-[#122B4A]/10 p-6 shadow-sm">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-xs font-semibold text-[#122B4A]/80">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 text-xs font-semibold text-[#122B4A]/80">
             <div className="flex items-center gap-2.5">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#122B4A]/5 text-[#8B7139]">
                 <Calendar className="h-4 w-4" />
@@ -324,6 +347,20 @@ export default async function LifeDetailPage({ params }: LifeDetailPageProps) {
             </div>
 
             <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
+                <Crown className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-[11px] text-amber-800/60 uppercase tracking-wider font-bold">
+                  2º Líder (Casal)
+                </p>
+                <p className="text-sm font-bold text-[#0B1D36]">
+                  {secondaryLeaderInfo?.name || "Opcional / Não definido"}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
                 <Shield className="h-4 w-4" />
               </div>
@@ -344,6 +381,7 @@ export default async function LifeDetailPage({ params }: LifeDetailPageProps) {
           lifeId={life.id}
           lifeName={life.name}
           leader={leaderInfo}
+          secondaryLeader={secondaryLeaderInfo}
           coLeader={coLeaderInfo}
           initialMembers={initialMembers}
           availablePeople={availablePeople}

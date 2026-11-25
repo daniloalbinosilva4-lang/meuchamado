@@ -106,12 +106,14 @@ export function AuthenticatedShell({
   const [activeChurchId, setActiveChurchId] = useState<string>(propCurrentChurchId ?? "");
   const [isSwitchingChurch, setIsSwitchingChurch] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
+  const [navigatingHref, setNavigatingHref] = useState<string | null>(null);
 
   const sections = getSidebarSectionsForRole(role);
   const roleLabel = ROLE_LABELS[role] ?? role;
 
   useEffect(() => {
     setMobileOpen(false);
+    setNavigatingHref(null);
   }, [pathname]);
 
   useEffect(() => {
@@ -299,6 +301,11 @@ export function AuthenticatedShell({
                     <li key={item.id}>
                       <Link
                         href={item.href}
+                        onClick={() => {
+                          if (!active) {
+                            setNavigatingHref(item.href);
+                          }
+                        }}
                         title={collapsed ? item.label : undefined}
                         className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition ${
                           collapsed ? "justify-center px-2" : ""
@@ -308,14 +315,18 @@ export function AuthenticatedShell({
                             : "text-white/75 hover:bg-white/5 hover:text-white"
                         }`}
                       >
-                        <SidebarIcon
-                          name={item.icon}
-                          className={`h-4 w-4 shrink-0 transition ${
-                            active
-                              ? "text-[#D4AF37]"
-                              : "text-white/55 group-hover:text-[#D4AF37]"
-                          }`}
-                        />
+                        {navigatingHref === item.href ? (
+                          <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-[#D4AF37]" />
+                        ) : (
+                          <SidebarIcon
+                            name={item.icon}
+                            className={`h-4 w-4 shrink-0 transition ${
+                              active
+                                ? "text-[#D4AF37]"
+                                : "text-white/55 group-hover:text-[#D4AF37]"
+                            }`}
+                          />
+                        )}
                         {!collapsed && <span className="truncate">{item.label}</span>}
                       </Link>
                     </li>

@@ -22,6 +22,7 @@ import {
   addLifeMemberAction,
   removeLifeMemberAction,
   setLifeLeaderAction,
+  setLifeSecondaryLeaderAction,
   setLifeAuxiliaryAction,
   updateLifeMemberRoleAction,
   createPersonAndAddToLifeAction,
@@ -50,6 +51,7 @@ interface LifeMembersManagementProps {
   lifeId: string;
   lifeName: string;
   leader?: { id: string; name: string } | null;
+  secondaryLeader?: { id: string; name: string } | null;
   coLeader?: { id: string; name: string } | null;
   initialMembers: LifeMemberItem[];
   availablePeople: AvailablePersonItem[];
@@ -88,6 +90,7 @@ export function LifeMembersManagement({
   lifeId,
   lifeName,
   leader,
+  secondaryLeader,
   coLeader,
   initialMembers,
   availablePeople,
@@ -103,6 +106,10 @@ export function LifeMembersManagement({
   const [currentLeader, setCurrentLeader] = useState<{ id: string; name: string } | null>(
     leader ?? null
   );
+  const [currentSecondaryLeader, setCurrentSecondaryLeader] = useState<{
+    id: string;
+    name: string;
+  } | null>(secondaryLeader ?? null);
   const [currentAuxiliary, setCurrentAuxiliary] = useState<{ id: string; name: string } | null>(
     coLeader ?? null
   );
@@ -110,6 +117,7 @@ export function LifeMembersManagement({
   // Modais
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isLeaderModalOpen, setIsLeaderModalOpen] = useState(false);
+  const [isSecondaryLeaderModalOpen, setIsSecondaryLeaderModalOpen] = useState(false);
   const [isAuxiliaryModalOpen, setIsAuxiliaryModalOpen] = useState(false);
   const [memberForRoleChange, setMemberForRoleChange] = useState<LifeMemberItem | null>(null);
   const [memberToRemove, setMemberToRemove] = useState<LifeMemberItem | null>(null);
@@ -131,6 +139,8 @@ export function LifeMembersManagement({
   const [selectedPersonIds, setSelectedPersonIds] = useState<string[]>([]);
   const [selectedRole, setSelectedRole] = useState<string>("member");
   const [selectedLeaderPersonId, setSelectedLeaderPersonId] = useState<string>("");
+  const [selectedSecondaryLeaderPersonId, setSelectedSecondaryLeaderPersonId] =
+    useState<string>("");
   const [selectedAuxiliaryPersonId, setSelectedAuxiliaryPersonId] = useState<string>("");
 
   const [feedback, setFeedback] = useState<{
@@ -222,17 +232,91 @@ export function LifeMembersManagement({
           return updated;
         });
 
-        // Se o novo líder era o auxiliar, limpa o auxiliar
+        // Se o novo líder era o auxiliar ou 2º líder, limpa o vínculo anterior
         if (currentAuxiliary?.id === chosenPerson.id) {
           setCurrentAuxiliary(null);
+        }
+        if (currentSecondaryLeader?.id === chosenPerson.id) {
+          setCurrentSecondaryLeader(null);
         }
 
         setFeedback({
           type: "success",
-          message: `${chosenPerson.full_name} agora é o Líder Principal deste grupo!`,
+          message: `${chosenPerson.full_name} agora é o 1º Líder deste grupo!`,
         });
         setIsLeaderModalOpen(false);
         setSelectedLeaderPersonId("");
+      }
+    });
+  }
+
+  // 1B. Definir, Alterar ou Remover 2º Líder (Casal / Coliderança)
+  function handleConfirmSecondaryLeader(clear = false) {
+    const chosenPerson = !clear
+      ? peopleList.find((p) => p.id === selectedSecondaryLeaderPersonId)
+      : null;
+
+    if (!clear && !chosenPerson) return;
+
+    startTransition(async () => {
+      setFeedback(null);
+      const formData = new FormData();
+      formData.set("life_id", lifeId);
+      formData.set("secondary_leader_person_id", clear ? "" : selectedSecondaryLeaderPersonId);
+
+      const res = await setLifeSecondaryLeaderAction(formData);
+
+      if (res.error) {
+        setFeedback({ type: "error", message: res.error });
+      } else {
+        const previousSecondaryId = res.previousSecondaryLeaderId ?? currentSecondaryLeader?.id;
+
+        setMembers((prev) => {
+          const updated = prev.map((m) => {
+            if (previousSecondaryId && m.person_id === previousSecondaryId && m.person_id !== chosenPerson?.id) {
+              return { ...m, role: "member" };
+            }
+            if (chosenPerson && m.person_id === chosenPerson.id) {
+              return { ...m, role: "leader" };
+            }
+            return m;
+          });
+
+          if (chosenPerson && !updated.some((m) => m.person_id === chosenPerson.id)) {
+            updated.unshift({
+              id: `temp-sec-leader-${Date.now()}`,
+              person_id: chosenPerson.id,
+              role: "leader",
+              joined_at: new Date().toISOString(),
+              full_name: chosenPerson.full_name,
+              phone: chosenPerson.phone,
+              email: chosenPerson.email,
+              photo_url: chosenPerson.photo_url,
+            });
+          }
+
+          return updated;
+        });
+
+        if (chosenPerson) {
+          setCurrentSecondaryLeader({ id: chosenPerson.id, name: chosenPerson.full_name });
+          if (currentAuxiliary?.id === chosenPerson.id) {
+            setCurrentAuxiliary(null);
+          }
+          setFeedback({
+            type: "success",
+            message: `${chosenPerson.full_name} agora é o 2º Líder deste grupo!`,
+          });
+        } else {
+          setCurrentSecondaryLeader(null);
+          setFeedback({
+            type: "success",
+            message: "2º Líder removido da liderança do grupo.",
+          });
+        }
+
+        setIsSecondaryLeaderModalOpen(false);
+        setSelectedSecondaryLeaderPersonId("");
       }
     });
   }
@@ -465,6 +549,9 @@ export function LifeMembersManagement({
         if (currentAuxiliary?.id === memberToRemove.person_id) {
           setCurrentAuxiliary(null);
         }
+        if (currentSecondaryLeader?.id === memberToRemove.person_id) {
+          setCurrentSecondaryLeader(null);
+        }
 
         setFeedback({
           type: "success",
@@ -495,12 +582,24 @@ export function LifeMembersManagement({
             {currentLeader ? (
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-amber-900">
                 <Crown className="h-3.5 w-3.5 text-amber-600" />
-                Líder: <strong className="font-bold">{currentLeader.name}</strong>
+                1º Líder: <strong className="font-bold">{currentLeader.name}</strong>
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-amber-300 bg-amber-50/50 px-2.5 py-1 text-amber-800">
                 <Crown className="h-3.5 w-3.5 text-amber-500" />
-                Sem líder definido
+                Sem 1º líder definido
+              </span>
+            )}
+
+            {currentSecondaryLeader ? (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/80 px-2.5 py-1 text-amber-900">
+                <Crown className="h-3.5 w-3.5 text-amber-600" />
+                2º Líder: <strong className="font-bold">{currentSecondaryLeader.name}</strong>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-amber-300/80 bg-amber-50/30 px-2.5 py-1 text-amber-800/80">
+                <Crown className="h-3.5 w-3.5 text-amber-500/80" />
+                Sem 2º líder (opcional)
               </span>
             )}
 
@@ -521,19 +620,35 @@ export function LifeMembersManagement({
         {canManage && (
           <div className="flex flex-wrap items-center gap-2.5">
             {canManageLeader && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFeedback(null);
-                  setSelectedLeaderPersonId("");
-                  setSearchQuery("");
-                  setIsLeaderModalOpen(true);
-                }}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-900 shadow-sm transition hover:bg-amber-100"
-              >
-                <Crown className="h-4 w-4 text-amber-600" />
-                {currentLeader ? "Substituir Líder" : "Definir Líder"}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFeedback(null);
+                    setSelectedLeaderPersonId("");
+                    setSearchQuery("");
+                    setIsLeaderModalOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-900 shadow-sm transition hover:bg-amber-100"
+                >
+                  <Crown className="h-4 w-4 text-amber-600" />
+                  {currentLeader ? "Substituir 1º Líder" : "Definir 1º Líder"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFeedback(null);
+                    setSelectedSecondaryLeaderPersonId(currentSecondaryLeader?.id ?? "");
+                    setSearchQuery("");
+                    setIsSecondaryLeaderModalOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300/80 bg-[#FFF8EB] px-4 py-2.5 text-sm font-bold text-amber-900 shadow-sm transition hover:bg-amber-100/70"
+                >
+                  <Crown className="h-4 w-4 text-amber-600" />
+                  {currentSecondaryLeader ? "Alterar 2º Líder" : "Definir 2º Líder"}
+                </button>
+              </>
             )}
 
             <button
@@ -647,6 +762,8 @@ export function LifeMembersManagement({
               const roleInfo = roleBadges[member.role] || roleBadges.member;
               const RoleIcon = roleInfo.icon;
               const isMainLeader = currentLeader?.id === member.person_id;
+              const isSecondaryLeader = currentSecondaryLeader?.id === member.person_id;
+              const isLeaderPosition = isMainLeader || isSecondaryLeader;
 
               return (
                 <div
@@ -704,7 +821,7 @@ export function LifeMembersManagement({
                   {canManage && (
                     <div className="flex items-center gap-2 sm:self-center self-end">
                       {/* Seletor rápido de papel (Apenas para não-líderes principais) */}
-                      {!isMainLeader ? (
+                      {!isLeaderPosition ? (
                         <div className="flex items-center gap-1.5">
                           <label htmlFor={`role-${member.id}`} className="sr-only">
                             Função de {member.full_name}
@@ -735,20 +852,25 @@ export function LifeMembersManagement({
                       ) : (
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
-                            Líder Titular
+                            {isMainLeader ? "1º Líder" : "2º Líder"}
                           </span>
                           {canManageLeader && (
                             <button
                               type="button"
                               onClick={() => {
                                 setFeedback(null);
-                                setSelectedLeaderPersonId("");
                                 setSearchQuery("");
-                                setIsLeaderModalOpen(true);
+                                if (isMainLeader) {
+                                  setSelectedLeaderPersonId("");
+                                  setIsLeaderModalOpen(true);
+                                } else {
+                                  setSelectedSecondaryLeaderPersonId(currentSecondaryLeader?.id ?? "");
+                                  setIsSecondaryLeaderModalOpen(true);
+                                }
                               }}
                               className="text-xs font-bold text-[#8B7139] hover:underline"
                             >
-                              Substituir
+                              {isMainLeader ? "Substituir" : "Alterar"}
                             </button>
                           )}
                         </div>
@@ -1081,6 +1203,144 @@ export function LifeMembersManagement({
                   <>
                     <Shield className="h-4 w-4" />
                     Confirmar Auxiliar
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL 2B: DEFINIR / ALTERAR / REMOVER 2º LÍDER (CASAL / COLIDERANÇA)  */}
+      {/* ===================================================================== */}
+      {isSecondaryLeaderModalOpen && canManageLeader && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-secondary-leader-title"
+        >
+          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-[#122B4A]/10 overflow-hidden flex flex-col max-h-[85vh]">
+            <div className="flex items-center justify-between border-b border-amber-100 bg-amber-50/70 px-6 py-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                  <Crown className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 id="modal-secondary-leader-title" className="text-lg font-extrabold text-[#0B1D36]">
+                    {currentSecondaryLeader ? "Alterar 2º Líder (Casal)" : "Definir 2º Líder (Casal)"}
+                  </h3>
+                  <p className="text-xs text-[#122B4A]/70">
+                    Opcional — ideal para casais ou coliderança neste {termSingular.toLowerCase()}.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSecondaryLeaderModalOpen(false)}
+                className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                aria-label="Fechar modal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 overflow-y-auto flex-1">
+              {currentSecondaryLeader && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                  <span>
+                    2º Líder atual: <strong>{currentSecondaryLeader.name}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => handleConfirmSecondaryLeader(true)}
+                    className="rounded-lg border border-red-200 bg-white px-2.5 py-1 font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    Remover 2º Líder
+                  </button>
+                </div>
+              )}
+
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar pessoa da igreja..."
+                  className="w-full rounded-xl border border-[#122B4A]/15 pl-10 pr-4 py-2.5 text-sm text-[#122B4A] focus:border-[#8B7139] focus:outline-none focus:ring-1 focus:ring-[#8B7139]"
+                />
+              </div>
+
+              <div className="max-h-64 overflow-y-auto divide-y divide-gray-100 rounded-xl border border-gray-200">
+                {peopleList
+                  .filter(
+                    (p) =>
+                      p.id !== currentLeader?.id &&
+                      (p.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        (p.email && p.email.toLowerCase().includes(searchQuery.toLowerCase())))
+                  )
+                  .map((person) => {
+                    const isSelected = selectedSecondaryLeaderPersonId === person.id;
+                    const isCurrentSec = currentSecondaryLeader?.id === person.id;
+
+                    return (
+                      <button
+                        key={person.id}
+                        type="button"
+                        onClick={() => setSelectedSecondaryLeaderPersonId(person.id)}
+                        className={`w-full flex items-center justify-between p-3 text-left transition ${
+                          isSelected
+                            ? "bg-amber-50 text-amber-900"
+                            : "hover:bg-gray-50 text-[#0B1D36]"
+                        }`}
+                      >
+                        <div>
+                          <p className="font-bold text-sm">{person.full_name}</p>
+                          {person.email && <p className="text-xs text-gray-500">{person.email}</p>}
+                        </div>
+                        {isCurrentSec ? (
+                          <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
+                            2º Líder Atual
+                          </span>
+                        ) : isSelected ? (
+                          <Check className="h-5 w-5 text-amber-600" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 border-t border-gray-100 bg-gray-50 px-6 py-4">
+              <button
+                type="button"
+                onClick={() => setIsSecondaryLeaderModalOpen(false)}
+                className="rounded-xl px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-200 transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={
+                  !selectedSecondaryLeaderPersonId ||
+                  selectedSecondaryLeaderPersonId === currentSecondaryLeader?.id ||
+                  isPending
+                }
+                onClick={() => handleConfirmSecondaryLeader(false)}
+                className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2 text-sm font-bold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50 transition"
+              >
+                {isPending ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Salvando...
+                  </>
+                ) : (
+                  <>
+                    <Crown className="h-4 w-4" />
+                    Confirmar 2º Líder
                   </>
                 )}
               </button>

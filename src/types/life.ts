@@ -24,6 +24,7 @@ export interface LifeGroup {
   church_id: string;
   name: string;
   leader_person_id: string;
+  secondary_leader_person_id?: string | null;
   co_leader_person_id?: string | null;
   host_person_id?: string | null;
   address?: string | null;
@@ -54,6 +55,7 @@ export interface LifeMember {
 
 export interface LifeWithSummary extends LifeGroup {
   leader_name: string;
+  secondary_leader_name?: string | null;
   participants_count: number;
 }
 

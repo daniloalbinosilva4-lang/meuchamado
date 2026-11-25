@@ -86,9 +86,12 @@ function getSafeDatabaseError(message: string): {
     "Somente uma jornada ativa pode avançar de etapa.",
     "A etapa informada não é a etapa atual da jornada.",
     "A etapa atual não foi encontrada na jornada da pessoa.",
+    "A etapa informada não foi encontrada na jornada da pessoa.",
+    "Esta etapa já foi concluída anteriormente.",
     "Somente uma etapa em andamento pode ser concluída.",
     "Conclua ou cancele a ação aberta antes de concluir a etapa.",
     "O tipo de evento de conclusão de etapa não está configurado.",
+    "O marco Teste de Dons NÃO pode ser concluído manualmente por líderes ou administradores. A conclusão ocorre exclusivamente de forma automática após a finalização legítima do teste pelo membro.",
   ];
 
   const knownError = knownErrors.find((item) => message.includes(item));
@@ -97,6 +100,17 @@ function getSafeDatabaseError(message: string): {
     return {
       status: 400,
       message: knownError,
+    };
+  }
+
+  if (
+    message.includes("spiritual_gifts_test") ||
+    message.includes("Teste de Dons")
+  ) {
+    return {
+      status: 400,
+      message:
+        "O marco Teste de Dons NÃO pode ser concluído manualmente por líderes ou administradores. A conclusão ocorre exclusivamente de forma automática após a finalização legítima do teste pelo membro.",
     };
   }
 
@@ -111,6 +125,22 @@ function getSafeDatabaseError(message: string): {
     return {
       status: 401,
       message: "Sua sessão expirou. Entre novamente.",
+    };
+  }
+
+  if (message.includes("violates foreign key constraint")) {
+    return {
+      status: 400,
+      message:
+        "Não foi possível concluir a etapa porque há vínculo de histórico/evento pendente de configuração no banco.",
+    };
+  }
+
+  if (message.includes("null value in column")) {
+    return {
+      status: 400,
+      message:
+        "Não foi possível concluir a etapa por falta de metadado obrigatório no registro de auditoria.",
     };
   }
 
@@ -259,14 +289,21 @@ export async function handleCompleteMilestone(
 
   if (error) {
     const errMessage = error.message || "";
+    const errLower = errMessage.toLowerCase();
     const shouldUseServerFallback =
       canUseServerFallback &&
       (errMessage.includes("A etapa informada não é a etapa atual da jornada.") ||
         errMessage.includes("O tipo de evento de conclusão de etapa não está configurado.") ||
         errMessage.includes("A etapa informada não foi encontrada na jornada da pessoa.") ||
-        errMessage.toLowerCase().includes("completed_by") ||
-        errMessage.toLowerCase().includes("event_type_id") ||
-        errMessage.toLowerCase().includes("could not find"));
+        errLower.includes("completed_by") ||
+        errLower.includes("event_type_id") ||
+        errLower.includes("journey_events") ||
+        errLower.includes("violates") ||
+        errLower.includes("null value") ||
+        errLower.includes("does not exist") ||
+        errLower.includes("42883") ||
+        errLower.includes("pgrst202") ||
+        errLower.includes("could not find"));
 
     if (shouldUseServerFallback) {
       const adminClient = deps.adminSupabaseClient ?? createAdminSupabaseClient();
@@ -312,7 +349,7 @@ export async function handleCompleteMilestone(
       );
     }
 
-    console.error("Erro ao concluir etapa da jornada.");
+    console.error("Erro ao concluir etapa da jornada:", error.message);
 
     const safeError = getSafeDatabaseError(error.message);
 

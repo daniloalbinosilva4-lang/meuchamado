@@ -80,7 +80,9 @@ function getSafeDatabaseError(message: string): {
     "A jornada informada não foi encontrada.",
     "Somente uma jornada ativa pode ter etapas iniciadas.",
     "Esta etapa já foi concluída anteriormente.",
+    "A etapa informada não foi encontrada na jornada da pessoa.",
     "O tipo de evento de início de etapa não está configurado.",
+    "O marco Teste de Dons possui ciclo de vida automatizado e não pode ser iniciado manualmente. Direcione o membro para responder ao questionário oficial.",
   ];
 
   const knownError = knownErrors.find((item) => message.includes(item));

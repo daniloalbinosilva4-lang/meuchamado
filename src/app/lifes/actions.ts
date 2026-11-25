@@ -564,6 +564,112 @@ export async function setLifeLeaderAction(
 }
 
 /**
+ * Define, substitui ou remove (leader_person_id vazio) o 2º líder do Pequeno Grupo (ex.: casal / coliderança).
+ */
+export async function setLifeSecondaryLeaderAction(
+  formData: FormData,
+  deps?: LifeActionDependencies,
+) {
+  const lifeIdInput = formData.get("life_id");
+  const secondaryLeaderInput = formData.get("secondary_leader_person_id");
+
+  if (typeof lifeIdInput !== "string" || !UUID_REGEX.test(lifeIdInput.trim())) {
+    return { error: "Identificador de grupo inválido." };
+  }
+
+  const rawPerson =
+    typeof secondaryLeaderInput === "string" ? secondaryLeaderInput.trim() : "";
+  if (rawPerson !== "" && !UUID_REGEX.test(rawPerson)) {
+    return { error: "Identificador de pessoa inválido." };
+  }
+
+  const lifeId = lifeIdInput.trim();
+  const secondaryLeaderPersonId = rawPerson || null;
+
+  const supabase = (deps?.supabaseClient ??
+    (await createServerSupabaseClient())) as GenericSupabaseClient;
+  const contextResult =
+    deps?.contextResult ??
+    (await resolveCurrentChurchContext(supabase as never));
+
+  if (!contextResult.ok) {
+    return {
+      error:
+        contextResult.reason === "unauthenticated"
+          ? "Sessão expirada. Faça login novamente."
+          : "Acesso negado à igreja atual.",
+    };
+  }
+
+  const { context } = contextResult;
+
+  if (!["owner", "administrator", "pastor"].includes(context.role)) {
+    return {
+      error: "Apenas administradores e pastores podem definir o 2º líder do grupo.",
+    };
+  }
+
+  try {
+    const { data: rpcData, error: rpcError } = await (supabase as any).rpc(
+      "set_life_secondary_leader",
+      {
+        p_life_id: lifeId,
+        p_leader_person_id: secondaryLeaderPersonId,
+        p_church_id: context.churchId,
+        p_performed_by: context.authUserId,
+      },
+    );
+
+    if (rpcError) {
+      if (
+        rpcError.code === "42883" ||
+        rpcError.code === "PGRST202" ||
+        rpcError.message?.includes("Could not find the function") ||
+        rpcError.message?.includes("does not exist")
+      ) {
+        return {
+          error:
+            "O suporte ao 2º líder depende da migração 202611250001 no Supabase. Aplique-a no SQL Editor para habilitar.",
+        };
+      }
+      return {
+        error: rpcError.message || "Não foi possível atualizar o 2º líder do grupo.",
+      };
+    }
+
+    if (!rpcData?.success) {
+      return {
+        error: "Falha ao confirmar a definição do 2º líder no servidor.",
+      };
+    }
+
+    if (deps?.revalidate) {
+      deps.revalidate("/lifes");
+      deps.revalidate(`/lifes/${lifeId}`);
+    } else {
+      try {
+        revalidatePath("/lifes");
+        revalidatePath(`/lifes/${lifeId}`);
+      } catch {
+        // Ignorado fora do runtime Next.js
+      }
+    }
+
+    return {
+      success: true,
+      secondaryLeaderPersonId,
+      previousSecondaryLeaderId: rpcData.previous_secondary_leader_person_id ?? null,
+      isAtomicTransaction: true,
+    };
+  } catch (err: any) {
+    console.error("Exceção ao invocar set_life_secondary_leader:", err);
+    return {
+      error: "Não foi possível atualizar o 2º líder do grupo no momento.",
+    };
+  }
+}
+
+/**
  * Define ou adiciona um Auxiliar (co_leader) ao Pequeno Grupo.
  * - Executa transação PostgreSQL atômica exclusiva via RPC (set_life_auxiliary).
  * - Sem fallback REST parcial inseguro.

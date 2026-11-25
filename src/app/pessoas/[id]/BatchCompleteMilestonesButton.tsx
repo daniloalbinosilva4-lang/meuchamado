@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   CheckSquare,
@@ -42,10 +43,31 @@ export function BatchCompleteMilestonesButton({
   stages,
 }: BatchCompleteMilestonesButtonProps) {
   const router = useRouter();
+  const [isMounted, setIsMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isSubmitting) {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, isSubmitting]);
 
   const uncompletedActiveStages = stages.filter(
     (stage) => !stage.isArchived && stage.status !== "completed",
@@ -123,13 +145,20 @@ export function BatchCompleteMilestonesButton({
         Marcar etapas concluídas
       </button>
 
-      {isOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="batch-milestones-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-        >
+      {isMounted &&
+        isOpen &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="batch-milestones-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !isSubmitting) {
+                setIsOpen(false);
+              }
+            }}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4"
+          >
           <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto text-left">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-4">
               <div>
@@ -260,8 +289,9 @@ export function BatchCompleteMilestonesButton({
               </Button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </>
   );
 }

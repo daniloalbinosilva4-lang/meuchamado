@@ -41,7 +41,9 @@ export function LifeCard({ life }: LifeCardProps) {
         </div>
 
         <p className="mt-1 text-sm font-semibold text-[#8B7139]">
-          Líder: {life.leader_name}
+          {life.secondary_leader_name
+            ? `Líderes: ${life.leader_name} & ${life.secondary_leader_name}`
+            : `Líder: ${life.leader_name}`}
         </p>
 
         <div className="mt-4 space-y-1.5 text-xs text-[#122B4A]/60">

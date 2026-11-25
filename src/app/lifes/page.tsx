@@ -32,38 +32,53 @@ export default async function LifesPage() {
     redirect("/acesso-negado");
   }
 
-  // Lê o termo de pequeno grupo configurado pela igreja (Fase 3 — Pacote 75.24)
-  let smallGroupTermRaw: string | null = null;
-  const availableChurches = await getEligibleChurches(supabase, context.authUserId);
-  const currentChurchName =
-    availableChurches.find((c) => c.id === context.churchId)?.name ?? "Igreja Ativa";
-  try {
-    const { data: churchData } = await supabase
+  // Busca paralela de igrejas elegíveis, nomenclatura e lista de pequenos grupos
+  const [availableChurches, churchRes, modernLifesRes] = await Promise.all([
+    getEligibleChurches(supabase, context.authUserId),
+    supabase
       .from("churches")
       .select("small_group_term")
       .eq("id", context.churchId)
-      .maybeSingle();
-    smallGroupTermRaw = churchData?.small_group_term ?? null;
-  } catch {
-    smallGroupTermRaw = null;
-  }
+      .maybeSingle(),
+    supabase
+      .from("lifes")
+      .select("id, church_id, name, leader_person_id, secondary_leader_person_id, neighborhood, meeting_day, meeting_time, is_active, created_at")
+      .eq("church_id", context.churchId)
+      .order("name", { ascending: true }),
+  ]);
+
+  const currentChurchName =
+    availableChurches.find((c) => c.id === context.churchId)?.name ?? "Igreja Ativa";
+  const smallGroupTermRaw = churchRes.data?.small_group_term ?? null;
   const smallGroupTerms = getSmallGroupTerms(smallGroupTermRaw);
 
   let lifes: LifeWithSummary[] = [];
   let isPersisted = false;
 
-  // Consulta integrada à tabela lifes e life_members com isolamento por church_id
   try {
-    const { data: rawLifes, error } = await supabase
-      .from("lifes")
-      .select("id, church_id, name, leader_person_id, neighborhood, meeting_day, meeting_time, is_active, created_at")
-      .eq("church_id", context.churchId)
-      .order("name", { ascending: true });
+    let rawLifes = modernLifesRes.data as any[] | null;
+    let error = modernLifesRes.error;
+
+    if (error && error.message?.includes("secondary_leader_person_id")) {
+      const legacyLifesRes = await supabase
+        .from("lifes")
+        .select("id, church_id, name, leader_person_id, neighborhood, meeting_day, meeting_time, is_active, created_at")
+        .eq("church_id", context.churchId)
+        .order("name", { ascending: true });
+      rawLifes = legacyLifesRes.data as any[] | null;
+      error = legacyLifesRes.error;
+    }
 
     if (!error && Array.isArray(rawLifes)) {
       isPersisted = true;
       if (rawLifes.length > 0) {
-        const leaderIds = Array.from(new Set(rawLifes.map((l: any) => l.leader_person_id).filter(Boolean)));
+        const leaderIds = Array.from(
+          new Set(
+            rawLifes
+              .flatMap((l: any) => [l.leader_person_id, l.secondary_leader_person_id])
+              .filter(Boolean),
+          ),
+        );
         const lifeIds = rawLifes.map((l: any) => l.id);
 
         const [leadersRes, membersRes] = await Promise.all([
@@ -83,6 +98,9 @@ export default async function LifesPage() {
           ...item,
           weekday: (item.meeting_day || "quarta") as any,
           leader_name: leaderMap.get(item.leader_person_id) ?? "Líder do Grupo",
+          secondary_leader_name: item.secondary_leader_person_id
+            ? leaderMap.get(item.secondary_leader_person_id) ?? null
+            : null,
           participants_count: countMap.get(item.id) ?? 0,
         })) as LifeWithSummary[];
       }

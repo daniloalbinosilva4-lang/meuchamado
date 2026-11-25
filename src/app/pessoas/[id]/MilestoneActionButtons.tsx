@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
@@ -36,8 +37,18 @@ export function MilestoneActionButtons({
   isArchived = false,
 }: MilestoneActionButtonsProps) {
   const router = useRouter();
+  const [isRefreshing, startTransition] = useTransition();
+  const [optimisticStatus, setOptimisticStatus] = useState(status);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [showGiftsInfo, setShowGiftsInfo] = useState(false);
+  const inFlightRef = useRef(false);
+
+  useEffect(() => {
+    setOptimisticStatus(status);
+  }, [status]);
+
+  const isBusy = isSubmitting || isRefreshing;
 
   // REGRA CRÍTICA P0: O marco Teste de Dons não possui controles genéricos de início/conclusão
   const isGiftsMilestone =
@@ -47,9 +58,11 @@ export function MilestoneActionButtons({
     completionType === "spiritual_gifts_test";
 
   async function handleStart() {
+    if (inFlightRef.current || isBusy) return;
     const confirmed = window.confirm(`Deseja iniciar a etapa “${milestoneName}”?`);
     if (!confirmed) return;
 
+    inFlightRef.current = true;
     setErrorMessage(null);
     setIsSubmitting(true);
 
@@ -65,16 +78,21 @@ export function MilestoneActionButtons({
         throw new Error(data.message || "Não foi possível iniciar a etapa.");
       }
 
-      router.refresh();
+      setOptimisticStatus("current");
+      startTransition(() => {
+        router.refresh();
+      });
     } catch (err: unknown) {
       console.error("Erro ao iniciar etapa:", err);
       setErrorMessage(err instanceof Error ? err.message : "Erro ao iniciar etapa.");
     } finally {
+      inFlightRef.current = false;
       setIsSubmitting(false);
     }
   }
 
   async function handleComplete() {
+    if (inFlightRef.current || isBusy) return;
     if (hasOpenNextStep) {
       setErrorMessage(
         "Conclua ou cancele o próximo passo aberto desta etapa antes de concluí-la.",
@@ -85,6 +103,7 @@ export function MilestoneActionButtons({
     const confirmed = window.confirm(`Confirma a conclusão da etapa “${milestoneName}”?`);
     if (!confirmed) return;
 
+    inFlightRef.current = true;
     setErrorMessage(null);
     setIsSubmitting(true);
 
@@ -100,11 +119,15 @@ export function MilestoneActionButtons({
         throw new Error(data.message || "Não foi possível concluir a etapa.");
       }
 
-      router.refresh();
+      setOptimisticStatus("completed");
+      startTransition(() => {
+        router.refresh();
+      });
     } catch (err: unknown) {
       console.error("Erro ao concluir etapa:", err);
       setErrorMessage(err instanceof Error ? err.message : "Erro ao concluir etapa.");
     } finally {
+      inFlightRef.current = false;
       setIsSubmitting(false);
     }
   }
@@ -113,12 +136,29 @@ export function MilestoneActionButtons({
     <div className="w-full flex flex-col items-center justify-center">
       {/* 1. Marco de Teste de Dons (P0) */}
       {isGiftsMilestone ? (
-        <div
-          className="w-full h-8 px-2 flex items-center justify-center rounded-lg bg-purple-50 border border-purple-200 text-purple-700 text-[10px] font-bold tracking-tight shadow-xs select-none"
-          title="Conclusão automática exclusiva pelo Teste de Dons de 90 perguntas"
-        >
-          <Lock className="h-3 w-3 mr-1 shrink-0 text-purple-600" />
-          <span className="truncate">Via Teste Oficial</span>
+        <div className="w-full flex flex-col items-center">
+          <button
+            type="button"
+            onClick={() => setShowGiftsInfo((prev) => !prev)}
+            className="w-full h-8 px-2 flex items-center justify-center rounded-lg bg-purple-50 border border-purple-200 text-purple-700 hover:bg-purple-100/80 transition-colors text-[10px] font-bold tracking-tight shadow-xs select-none cursor-pointer"
+            title="Conclusão manual bloqueada (Regra P0): concluída automaticamente ao finalizar o Teste de Dons oficial"
+          >
+            <Lock className="h-3 w-3 mr-1 shrink-0 text-purple-600" />
+            <span className="truncate">Via Teste Oficial</span>
+          </button>
+          {showGiftsInfo && (
+            <div className="mt-1.5 w-full rounded-lg border border-purple-200 bg-purple-50/90 p-2 text-center text-[10px] leading-tight text-purple-900">
+              <p className="font-semibold">
+                Conclusão manual bloqueada: esta etapa só conclui automaticamente ao responder o questionário oficial do Teste de Dons.
+              </p>
+              <Link
+                href="/teste-de-dons"
+                className="mt-1 inline-block font-extrabold text-purple-800 underline underline-offset-2 hover:text-purple-950"
+              >
+                Abrir Teste de Dons
+              </Link>
+            </div>
+          )}
         </div>
       ) : isArchived ? (
         /* 2. Marco Arquivado (Histórico) */
@@ -129,7 +169,7 @@ export function MilestoneActionButtons({
           <Archive className="h-3 w-3 mr-1 shrink-0 text-gray-400" />
           <span className="truncate">Arquivada</span>
         </div>
-      ) : status === "completed" ? (
+      ) : optimisticStatus === "completed" || status === "completed" ? (
         /* 3. Marco Concluído */
         <div
           className="w-full h-8 px-2 flex items-center justify-center rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold tracking-tight shadow-xs select-none"
@@ -138,22 +178,22 @@ export function MilestoneActionButtons({
           <CheckCircle2 className="h-3 w-3 mr-1 shrink-0 text-emerald-600" />
           <span className="truncate">Concluído</span>
         </div>
-      ) : status === "current" ? (
+      ) : optimisticStatus === "current" ? (
         /* 4. Marco Atual (Em Andamento) */
         canManage ? (
           <button
             type="button"
             onClick={handleComplete}
-            disabled={isSubmitting}
+            disabled={isBusy}
             className="w-full h-8 px-2 flex items-center justify-center rounded-lg border border-[#C4A35A] bg-white text-[#8B7139] hover:bg-[#C4A35A] hover:text-white transition-colors text-[10px] font-bold shadow-xs disabled:opacity-50 select-none cursor-pointer"
             title="Clique para confirmar a conclusão desta etapa"
           >
-            {isSubmitting ? (
+            {isBusy ? (
               <LoaderCircle className="h-3 w-3 animate-spin mr-1 shrink-0" />
             ) : (
               <CheckCircle2 className="h-3 w-3 mr-1 shrink-0" />
             )}
-            <span className="truncate">Concluir etapa</span>
+            <span className="truncate">{isBusy ? "Concluindo..." : "Concluir etapa"}</span>
           </button>
         ) : (
           <div
@@ -164,22 +204,22 @@ export function MilestoneActionButtons({
             <span className="truncate">Em andamento</span>
           </div>
         )
-      ) : status === "pending" ? (
+      ) : optimisticStatus === "pending" ? (
         /* 5. Marco Pendente */
         canManage ? (
           <button
             type="button"
             onClick={handleStart}
-            disabled={isSubmitting}
+            disabled={isBusy}
             className="w-full h-8 px-2 flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[#122B4A]/70 hover:bg-[#122B4A] hover:text-white transition-colors text-[10px] font-bold shadow-xs disabled:opacity-50 select-none cursor-pointer"
             title="Clique para iniciar o acompanhamento desta etapa"
           >
-            {isSubmitting ? (
+            {isBusy ? (
               <LoaderCircle className="h-3 w-3 animate-spin mr-1 shrink-0" />
             ) : (
               <PlayCircle className="h-3 w-3 mr-1 shrink-0" />
             )}
-            <span className="truncate">Iniciar etapa</span>
+            <span className="truncate">{isBusy ? "Iniciando..." : "Iniciar etapa"}</span>
           </button>
         ) : (
           <div
@@ -190,7 +230,7 @@ export function MilestoneActionButtons({
             <span className="truncate">Ainda não iniciado</span>
           </div>
         )
-      ) : status === "blocked" ? (
+      ) : optimisticStatus === "blocked" ? (
         /* 6. Marco Bloqueado */
         <div
           className="w-full h-8 px-2 flex items-center justify-center rounded-lg bg-red-50 border border-red-200 text-red-600 text-[10px] font-medium tracking-tight shadow-xs select-none"
