@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import { NextRequest } from "next/server";
 import { handleCompleteMilestone as POST } from "../src/app/api/journey/milestones/complete/route";
+import { handleStartMilestone } from "../src/app/api/journey/milestones/start/route";
 
 function createMockRequest(
   options: {
@@ -140,7 +143,7 @@ test("6. Trata e sanitiza erros conhecidos de workflow do PostgreSQL", async () 
     "A etapa informada não é a etapa atual da jornada.",
   );
 
-  // Erro desconhecido de banco
+  // Erro técnico de banco (sem fallback) deve registrar e expor o motivo real sem mascarar
   const reqDb = createMockRequest();
   const resDb = await POST(reqDb, {
     contextResult: mockContext,
@@ -148,17 +151,20 @@ test("6. Trata e sanitiza erros conhecidos de workflow do PostgreSQL", async () 
       async rpc() {
         return {
           data: null,
-          error: { message: "syntax error at or near internal_table_secret" },
+          error: {
+            code: "42702",
+            message: 'column reference "church_id" is ambiguous',
+          },
         };
       },
     },
   });
 
   assert.equal(resDb.status, 500);
-  assert.equal(
-    (await resDb.json()).message,
-    "Não foi possível concluir a etapa da jornada.",
-  );
+  const dbBody = await resDb.json();
+  assert.equal(dbBody.errorCode, "42702");
+  assert.match(dbBody.message, /column reference "church_id" is ambiguous/);
+  assert.match(dbBody.errorDetail, /column reference "church_id" is ambiguous/);
 });
 
 test("7. Conclui etapa com sucesso (200 OK) e revalida caminhos da Central", async () => {
@@ -222,4 +228,394 @@ test("7. Conclui etapa com sucesso (200 OK) e revalida caminhos da Central", asy
     "/pessoas",
     "/pessoas/66666666-6666-4666-8666-666666666666",
   ]);
+});
+
+test("8. Ciclo individual completo do primeiro passo (0% concluída -> iniciar -> concluir) com recuperação de erro SQL 42702 na RPC", async () => {
+  const churchId = "33333333-3333-4333-8333-333333333333";
+  const personId = "66666666-6666-4666-8666-666666666666";
+  const personJourneyId = "11111111-1111-4111-8111-111111111111";
+  const modelId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const m1FirstContact = "22222222-2222-4222-8222-222222222201";
+  const m2Community = "22222222-2222-4222-8222-222222222202";
+  const m3Gifts = "22222222-2222-4222-8222-222222222203";
+  const m4Service = "22222222-2222-4222-8222-222222222204";
+
+  const milestones = [
+    {
+      id: m1FirstContact,
+      journey_model_id: modelId,
+      internal_key: "first_contact",
+      display_name: "Primeiro Contato",
+      position: 1,
+      is_required: true,
+      is_active: true,
+      is_archived: false,
+      completion_type: "manual",
+    },
+    {
+      id: m2Community,
+      journey_model_id: modelId,
+      internal_key: "community_life",
+      display_name: "Pequeno Grupo",
+      position: 2,
+      is_required: true,
+      is_active: true,
+      is_archived: false,
+      completion_type: "manual",
+    },
+    {
+      id: m3Gifts,
+      journey_model_id: modelId,
+      internal_key: "spiritual_gifts_test",
+      display_name: "Teste de Dons",
+      position: 3,
+      is_required: true,
+      is_active: true,
+      is_archived: false,
+      completion_type: "spiritual_gifts_test",
+    },
+    {
+      id: m4Service,
+      journey_model_id: modelId,
+      internal_key: "service",
+      display_name: "Serviço",
+      position: 4,
+      is_required: true,
+      is_active: true,
+      is_archived: false,
+      completion_type: "manual",
+    },
+  ];
+
+  // Estado inicial em memória: jornada em 0% concluída e etapas pendentes
+  const journeyRow: Record<string, unknown> = {
+    id: personJourneyId,
+    person_id: personId,
+    church_id: churchId,
+    journey_model_id: modelId,
+    current_milestone_id: null,
+    status: "not_started",
+    started_at: null,
+    progress_percent: 0,
+  };
+
+  const milestoneStates: Array<Record<string, unknown>> = [
+    {
+      id: "state-1",
+      person_journey_id: personJourneyId,
+      milestone_id: m1FirstContact,
+      status: "pending",
+      started_at: null,
+      completed_at: null,
+    },
+    {
+      id: "state-2",
+      person_journey_id: personJourneyId,
+      milestone_id: m2Community,
+      status: "pending",
+      started_at: null,
+      completed_at: null,
+    },
+  ];
+
+  const insertedEvents: Array<Record<string, unknown>> = [];
+
+  const mockAdmin = {
+    from(table: string) {
+      if (table === "person_journeys") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: { ...journeyRow }, error: null }),
+            }),
+          }),
+          update(payload: Record<string, unknown>) {
+            Object.assign(journeyRow, payload);
+            return { eq: async () => ({ error: null }) };
+          },
+        };
+      }
+      if (table === "churches") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { small_group_term: "Pequeno Grupo" },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "journey_models") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { name: "Jornada Meu Chamado" },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "journey_milestones") {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                order: async () => ({ data: milestones, error: null }),
+              }),
+              maybeSingle: async () => ({
+                data: milestones[0],
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "person_journey_milestones") {
+        return {
+          select: () => ({
+            eq: async () => ({
+              data: milestoneStates.map((s) => ({ ...s })),
+              error: null,
+            }),
+          }),
+          update(payload: Record<string, unknown>) {
+            return {
+              eq: async (_col: string, id: string) => {
+                const target = milestoneStates.find((s) => s.id === id);
+                if (target) Object.assign(target, payload);
+                return { error: null };
+              },
+            };
+          },
+          async insert(payload: Record<string, unknown>) {
+            milestoneStates.push({
+              id: `state-${milestoneStates.length + 1}`,
+              ...payload,
+            });
+            return { error: null };
+          },
+        };
+      }
+      if (table === "next_steps") {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                in: async () => ({ data: [], error: null }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "church_memberships") {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({
+                    data: { person_id: "99999999-9999-4999-8999-999999999999" },
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "people") {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: { id: "99999999-9999-4999-8999-999999999999" },
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "journey_event_types") {
+        return {
+          select: () => ({
+            eq: () => ({
+              limit: () => ({
+                maybeSingle: async () => ({
+                  data: { id: "evt-type-1" },
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "journey_events") {
+        return {
+          async insert(payload: Record<string, unknown>) {
+            insertedEvents.push(payload);
+            return { error: null };
+          },
+        };
+      }
+      throw new Error(`Tabela não mockada: ${table}`);
+    },
+  };
+
+  const mockContext = {
+    ok: true as const,
+    context: {
+      authUserId: "44444444-4444-4444-8444-444444444444",
+      churchId,
+      role: "owner" as const,
+      membershipId: "55555555-5555-4555-8555-555555555555",
+      personId: "99999999-9999-4999-8999-999999999999",
+      displayName: "Pastor Owner",
+    },
+  };
+
+  // Passo A: Iniciar o primeiro passo ("Primeiro Contato") a partir de 0% concluída
+  const startReq = new NextRequest(
+    "https://www.meuchamado.org/api/journey/milestones/start",
+    {
+      method: "POST",
+      headers: {
+        host: "www.meuchamado.org",
+        "x-forwarded-host": "www.meuchamado.org",
+        origin: "https://www.meuchamado.org",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        personJourneyId,
+        milestoneId: m1FirstContact,
+      }),
+    },
+  );
+
+  const startRes = await handleStartMilestone(startReq, {
+    contextResult: mockContext,
+    adminSupabaseClient: mockAdmin,
+    revalidate: () => {},
+    supabaseClient: {
+      from: mockAdmin.from,
+      async rpc() {
+        return {
+          data: null,
+          error: { message: "Could not find the function public.start_journey_milestone" },
+        };
+      },
+    } as never,
+  });
+
+  assert.equal(startRes.status, 200);
+  const startData = await startRes.json();
+  assert.equal(startData.started, true);
+  assert.equal(startData.startedMilestoneName, "Primeiro Contato");
+  assert.equal(startData.progressPercent, 0);
+  assert.equal(milestoneStates[0].status, "in_progress");
+  assert.equal(journeyRow.status, "active");
+
+  // Passo B: Concluir o primeiro passo mesmo quando a RPC do Postgres retorna 42702 (ambiguous church_id)
+  const completeReq = createMockRequest({
+    body: {
+      personJourneyId,
+      milestoneId: m1FirstContact,
+    },
+  });
+
+  const completeRes = await POST(completeReq, {
+    contextResult: mockContext,
+    adminSupabaseClient: mockAdmin,
+    revalidate: () => {},
+    supabaseClient: {
+      from: mockAdmin.from,
+      async rpc() {
+        return {
+          data: null,
+          error: {
+            code: "42702",
+            message: 'column reference "church_id" is ambiguous',
+            details: "It could refer to either a PL/pgSQL variable or a table column.",
+          },
+        };
+      },
+    } as never,
+  });
+
+  assert.equal(completeRes.status, 200);
+  const completeData = await completeRes.json();
+  assert.equal(completeData.completed, true);
+  assert.equal(completeData.completedMilestoneId, m1FirstContact);
+  assert.equal(completeData.completedMilestoneName, "Primeiro Contato");
+  assert.equal(completeData.nextMilestoneId, m2Community);
+  assert.equal(completeData.nextMilestoneName, "Pequeno Grupo");
+  assert.equal(completeData.progressPercent, 25);
+  assert.equal(completeData.journeyCompleted, false);
+
+  assert.equal(milestoneStates[0].status, "completed");
+  assert.equal(milestoneStates[1].status, "in_progress");
+  assert.equal(journeyRow.progress_percent, 25);
+  assert.equal(journeyRow.current_milestone_id, m2Community);
+  assert.equal(insertedEvents.length, 2);
+
+  // Passo C: Regra P0 continua bloqueando estritamente Teste de Dons
+  const giftsReq = createMockRequest({
+    body: {
+      personJourneyId,
+      milestoneId: m3Gifts,
+    },
+  });
+
+  const giftsRes = await POST(giftsReq, {
+    contextResult: mockContext,
+    adminSupabaseClient: mockAdmin,
+    revalidate: () => {},
+    supabaseClient: {
+      from() {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  internal_key: "spiritual_gifts_test",
+                  completion_type: "spiritual_gifts_test",
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      },
+      async rpc() {
+        throw new Error("RPC não deve ser invocada para Teste de Dons");
+      },
+    } as never,
+  });
+
+  assert.equal(giftsRes.status, 400);
+  assert.match((await giftsRes.json()).message, /Teste de Dons/);
+});
+
+test("9. SQL de produção de complete_journey_milestone qualifica jet.church_id sem ambiguidade 42702", () => {
+  for (const relativePath of [
+    "supabase/manual_scripts/apply_pending_structural_migrations.sql",
+    "supabase/proposed_migrations/202611240001_journey_nomenclature_and_independent_lifecycle.sql",
+  ]) {
+    const sql = fs.readFileSync(path.join(process.cwd(), relativePath), "utf8");
+    assert.doesNotMatch(
+      sql,
+      /order\s+by\s+church_id\s+nulls\s+first/i,
+      `${relativePath} não pode usar ORDER BY church_id sem qualificação dentro de complete_journey_milestone`,
+    );
+    assert.match(
+      sql,
+      /from\s+public\.journey_event_types\s+jet[\s\S]*order\s+by\s+jet\.church_id\s+nulls\s+first/i,
+      `${relativePath} deve qualificar jet.church_id em complete_journey_milestone`,
+    );
+  }
 });

@@ -15279,7 +15279,7 @@ begin
     raise exception 'Você não possui permissão para concluir esta etapa.';
   end if;
 
-  if resolved_journey_status not in ('active', 'in_progress') then
+  if resolved_journey_status not in ('active', 'not_started', 'in_progress') then
     raise exception 'Somente uma jornada ativa pode avançar de etapa.';
   end if;
 
@@ -15493,10 +15493,12 @@ begin
     where id = target_person_journey_id;
   end if;
 
-  select id into resolved_event_type_id
-  from public.journey_event_types
-  where internal_key = 'journey_milestone_completed'
-  order by church_id nulls first
+  select jet.id into resolved_event_type_id
+  from public.journey_event_types jet
+  where jet.internal_key = 'journey_milestone_completed'
+    and jet.is_active = true
+    and (jet.church_id is null or jet.church_id = resolved_church_id)
+  order by jet.church_id nulls first
   limit 1;
 
   if resolved_event_type_id is null then

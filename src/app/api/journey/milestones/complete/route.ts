@@ -13,12 +13,19 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
+type RpcErrorLike = {
+  message: string;
+  code?: string | null;
+  details?: string | null;
+  hint?: string | null;
+};
+
 export type CompleteMilestoneDependencies = {
   supabaseClient?: {
     rpc: (
       name: string,
       params: Record<string, unknown>,
-    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+    ) => Promise<{ data: unknown; error: RpcErrorLike | null }>;
   };
   adminSupabaseClient?: unknown;
   contextResult?: CurrentChurchContextResult;
@@ -77,10 +84,34 @@ function isSameOrigin(request: NextRequest): boolean {
   }
 }
 
-function getSafeDatabaseError(message: string): {
+function isStrictBusinessRejection(message: string): boolean {
+  const strictErrors = [
+    "É necessário estar autenticado",
+    "Você não possui permissão",
+    "O marco Teste de Dons",
+    "spiritual_gifts_test",
+    "Teste de Dons",
+    "A jornada informada não foi encontrada.",
+    "Esta etapa já foi concluída anteriormente.",
+    "Somente uma etapa em andamento pode ser concluída.",
+    "Conclua ou cancele a ação aberta antes de concluir a etapa.",
+  ];
+
+  return strictErrors.some((item) => message.includes(item));
+}
+
+function getSafeDatabaseError(error: RpcErrorLike | string): {
   status: number;
   message: string;
+  errorCode?: string;
+  errorDetail?: string;
 } {
+  const message = typeof error === "string" ? error : (error.message ?? "");
+  const code =
+    typeof error === "string" ? "" : (error.code?.trim() ?? "");
+  const details =
+    typeof error === "string" ? "" : (error.details?.trim() ?? "");
+
   const knownErrors = [
     "A jornada informada não foi encontrada.",
     "Somente uma jornada ativa pode avançar de etapa.",
@@ -128,25 +159,47 @@ function getSafeDatabaseError(message: string): {
     };
   }
 
-  if (message.includes("violates foreign key constraint")) {
+  const rawDetailParts = [
+    code ? `[${code}]` : "",
+    message.trim(),
+    details && !message.includes(details) ? details : "",
+  ].filter(Boolean);
+  const errorDetail = rawDetailParts.join(" ").slice(0, 300);
+
+  if (message.includes("violates foreign key constraint") || code === "23503") {
     return {
       status: 400,
-      message:
-        "Não foi possível concluir a etapa porque há vínculo de histórico/evento pendente de configuração no banco.",
+      message: `Não foi possível concluir a etapa porque há vínculo de histórico/evento pendente de configuração no banco (${errorDetail}).`,
+      ...(code ? { errorCode: code } : {}),
+      errorDetail,
     };
   }
 
-  if (message.includes("null value in column")) {
+  if (message.includes("null value in column") || code === "23502") {
     return {
       status: 400,
-      message:
-        "Não foi possível concluir a etapa por falta de metadado obrigatório no registro de auditoria.",
+      message: `Não foi possível concluir a etapa por falta de metadado obrigatório no registro de auditoria (${errorDetail}).`,
+      ...(code ? { errorCode: code } : {}),
+      errorDetail,
+    };
+  }
+
+  if (message.toLowerCase().includes("ambiguous") || code === "42702") {
+    return {
+      status: 500,
+      message: `Falha SQL na RPC de conclusão de etapa (${errorDetail}).`,
+      ...(code ? { errorCode: code } : {}),
+      errorDetail,
     };
   }
 
   return {
     status: 500,
-    message: "Não foi possível concluir a etapa da jornada.",
+    message: errorDetail
+      ? `Não foi possível concluir a etapa da jornada (${errorDetail}).`
+      : "Não foi possível concluir a etapa da jornada.",
+    ...(code ? { errorCode: code } : {}),
+    ...(errorDetail ? { errorDetail } : {}),
   };
 }
 
@@ -213,7 +266,7 @@ export async function handleCompleteMilestone(
     rpc: (
       name: string,
       params: Record<string, unknown>,
-    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+    ) => Promise<{ data: unknown; error: RpcErrorLike | null }>;
   };
 
   const contextResult =
@@ -289,21 +342,18 @@ export async function handleCompleteMilestone(
 
   if (error) {
     const errMessage = error.message || "";
-    const errLower = errMessage.toLowerCase();
+
+    console.error("[api/journey/milestones/complete] Erro na RPC complete_journey_milestone:", {
+      code: error.code ?? null,
+      message: errMessage,
+      details: error.details ?? null,
+      hint: error.hint ?? null,
+      personJourneyId,
+      milestoneId,
+    });
+
     const shouldUseServerFallback =
-      canUseServerFallback &&
-      (errMessage.includes("A etapa informada não é a etapa atual da jornada.") ||
-        errMessage.includes("O tipo de evento de conclusão de etapa não está configurado.") ||
-        errMessage.includes("A etapa informada não foi encontrada na jornada da pessoa.") ||
-        errLower.includes("completed_by") ||
-        errLower.includes("event_type_id") ||
-        errLower.includes("journey_events") ||
-        errLower.includes("violates") ||
-        errLower.includes("null value") ||
-        errLower.includes("does not exist") ||
-        errLower.includes("42883") ||
-        errLower.includes("pgrst202") ||
-        errLower.includes("could not find"));
+      canUseServerFallback && !isStrictBusinessRejection(errMessage);
 
     if (shouldUseServerFallback) {
       const adminClient = deps.adminSupabaseClient ?? createAdminSupabaseClient();
@@ -317,8 +367,27 @@ export async function handleCompleteMilestone(
       });
 
       if (!fallback.ok) {
+        if (fallback.status >= 500) {
+          console.error(
+            "[api/journey/milestones/complete] Falha no fallback de conclusão de etapa:",
+            {
+              status: fallback.status,
+              message: fallback.message,
+              errorCode: fallback.errorCode ?? null,
+              errorDetail: fallback.errorDetail ?? null,
+              rpcError: errMessage,
+              personJourneyId,
+              milestoneId,
+            },
+          );
+        }
+
         return NextResponse.json(
-          { message: fallback.message },
+          {
+            message: fallback.message,
+            ...(fallback.errorCode ? { errorCode: fallback.errorCode } : {}),
+            ...(fallback.errorDetail ? { errorDetail: fallback.errorDetail } : {}),
+          },
           { status: fallback.status },
         );
       }
@@ -349,13 +418,13 @@ export async function handleCompleteMilestone(
       );
     }
 
-    console.error("Erro ao concluir etapa da jornada:", error.message);
-
-    const safeError = getSafeDatabaseError(error.message);
+    const safeError = getSafeDatabaseError(error);
 
     return NextResponse.json(
       {
         message: safeError.message,
+        ...(safeError.errorCode ? { errorCode: safeError.errorCode } : {}),
+        ...(safeError.errorDetail ? { errorDetail: safeError.errorDetail } : {}),
       },
       {
         status: safeError.status,

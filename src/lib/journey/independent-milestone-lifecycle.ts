@@ -13,11 +13,55 @@ export const ALLOWED_MILESTONE_MANAGER_ROLES = [
   "discipler",
 ] as const;
 
+type DatabaseErrorLike = {
+  message?: string | null;
+  code?: string | null;
+  details?: string | null;
+  hint?: string | null;
+};
+
 type LifecycleFailure = {
   ok: false;
   status: number;
   message: string;
+  errorCode?: string;
+  errorDetail?: string;
 };
+
+function buildLifecycleDbFailure(
+  prefix: string,
+  operation: string,
+  error: DatabaseErrorLike | null | undefined,
+): LifecycleFailure {
+  const rawMessage =
+    typeof error?.message === "string" ? error.message.trim() : "";
+  const code = typeof error?.code === "string" ? error.code.trim() : "";
+  const details =
+    typeof error?.details === "string" ? error.details.trim() : "";
+  const hint = typeof error?.hint === "string" ? error.hint.trim() : "";
+
+  console.error(`[journey/lifecycle] Falha em ${operation}:`, {
+    code: code || null,
+    message: rawMessage || null,
+    details: details || null,
+    hint: hint || null,
+  });
+
+  const detailParts = [
+    code ? `[${code}]` : "",
+    rawMessage || `erro desconhecido em ${operation}`,
+    details && !rawMessage.includes(details) ? details : "",
+  ].filter(Boolean);
+  const errorDetail = detailParts.join(" ").slice(0, 300);
+
+  return {
+    ok: false,
+    status: 500,
+    message: `${prefix} (${errorDetail}).`,
+    ...(code ? { errorCode: code } : {}),
+    errorDetail,
+  };
+}
 
 type StartSuccess = {
   ok: true;
@@ -146,11 +190,19 @@ export async function startMilestoneServerFallback(params: {
 
   const { data: journey, error: journeyError } = await adminClient
     .from("person_journeys")
-    .select("id, person_id, church_id, journey_model_id, status")
+    .select("id, person_id, church_id, journey_model_id, status, started_at")
     .eq("id", personJourneyId)
     .maybeSingle();
 
-  if (journeyError || !journey) {
+  if (journeyError) {
+    return buildLifecycleDbFailure(
+      "Não foi possível consultar a jornada para iniciar a etapa",
+      "startMilestoneServerFallback:person_journeys.select",
+      journeyError,
+    );
+  }
+
+  if (!journey) {
     return {
       ok: false,
       status: 404,
@@ -197,10 +249,18 @@ export async function startMilestoneServerFallback(params: {
     };
   }
 
-  const { data: existingStates } = await adminClient
+  const { data: existingStates, error: existingStatesError } = await adminClient
     .from("person_journey_milestones")
     .select("id, milestone_id, status, started_at")
     .eq("person_journey_id", personJourneyId);
+
+  if (existingStatesError) {
+    return buildLifecycleDbFailure(
+      "Não foi possível consultar o estado das etapas da jornada",
+      "startMilestoneServerFallback:person_journey_milestones.select",
+      existingStatesError,
+    );
+  }
 
   const states = Array.isArray(existingStates) ? existingStates : [];
   const currentState = states.find((s: any) => s.milestone_id === milestoneId);
@@ -226,11 +286,11 @@ export async function startMilestoneServerFallback(params: {
       .eq("id", currentState.id);
 
     if (updateStateError) {
-      return {
-        ok: false,
-        status: 500,
-        message: "Não foi possível iniciar a etapa da jornada.",
-      };
+      return buildLifecycleDbFailure(
+        "Não foi possível iniciar a etapa da jornada",
+        "startMilestoneServerFallback:person_journey_milestones.update",
+        updateStateError,
+      );
     }
   } else {
     const { error: insertStateError } = await adminClient
@@ -244,11 +304,11 @@ export async function startMilestoneServerFallback(params: {
       });
 
     if (insertStateError) {
-      return {
-        ok: false,
-        status: 500,
-        message: "Não foi possível iniciar a etapa da jornada.",
-      };
+      return buildLifecycleDbFailure(
+        "Não foi possível iniciar a etapa da jornada",
+        "startMilestoneServerFallback:person_journey_milestones.insert",
+        insertStateError,
+      );
     }
   }
 
@@ -259,16 +319,24 @@ export async function startMilestoneServerFallback(params: {
   );
   const progress = calculateJourneyProgress(activeMilestones, completedIds);
 
-  await adminClient
+  const { error: updateJourneyError } = await adminClient
     .from("person_journeys")
     .update({
       status: "active",
       current_milestone_id: milestoneId,
-      started_at: nowIso,
+      started_at: journey.started_at ?? nowIso,
       progress_percent: progress.progressPercent,
       updated_at: nowIso,
     })
     .eq("id", personJourneyId);
+
+  if (updateJourneyError) {
+    return buildLifecycleDbFailure(
+      "Não foi possível atualizar a jornada ao iniciar a etapa",
+      "startMilestoneServerFallback:person_journeys.update",
+      updateJourneyError,
+    );
+  }
 
   const actorPersonId = await resolveActorPersonId(adminClient, authUserId, churchId);
   const eventTypeId = await ensureJourneyEventTypeId(
@@ -344,7 +412,15 @@ export async function completeMilestoneServerFallback(params: {
     .eq("id", personJourneyId)
     .maybeSingle();
 
-  if (journeyError || !journey) {
+  if (journeyError) {
+    return buildLifecycleDbFailure(
+      "Não foi possível consultar a jornada para concluir a etapa",
+      "completeMilestoneServerFallback:person_journeys.select",
+      journeyError,
+    );
+  }
+
+  if (!journey) {
     return {
       ok: false,
       status: 404,
@@ -360,7 +436,7 @@ export async function completeMilestoneServerFallback(params: {
     };
   }
 
-  if (!["active", "in_progress"].includes(journey.status)) {
+  if (!["active", "not_started", "in_progress"].includes(journey.status)) {
     return {
       ok: false,
       status: 400,
@@ -391,10 +467,18 @@ export async function completeMilestoneServerFallback(params: {
     };
   }
 
-  const { data: existingStates } = await adminClient
+  const { data: existingStates, error: existingStatesError } = await adminClient
     .from("person_journey_milestones")
     .select("id, milestone_id, status, started_at")
     .eq("person_journey_id", personJourneyId);
+
+  if (existingStatesError) {
+    return buildLifecycleDbFailure(
+      "Não foi possível consultar o estado das etapas da jornada",
+      "completeMilestoneServerFallback:person_journey_milestones.select",
+      existingStatesError,
+    );
+  }
 
   const states = Array.isArray(existingStates) ? existingStates : [];
   const currentState = states.find((s: any) => s.milestone_id === milestoneId);
@@ -458,11 +542,11 @@ export async function completeMilestoneServerFallback(params: {
       .eq("id", currentState.id);
 
     if (completeError) {
-      return {
-        ok: false,
-        status: 500,
-        message: "Não foi possível concluir a etapa da jornada.",
-      };
+      return buildLifecycleDbFailure(
+        "Não foi possível concluir a etapa da jornada",
+        "completeMilestoneServerFallback:person_journey_milestones.update",
+        completeError,
+      );
     }
   } else {
     const { error: insertError } = await adminClient
@@ -479,11 +563,11 @@ export async function completeMilestoneServerFallback(params: {
       });
 
     if (insertError) {
-      return {
-        ok: false,
-        status: 500,
-        message: "Não foi possível concluir a etapa da jornada.",
-      };
+      return buildLifecycleDbFailure(
+        "Não foi possível concluir a etapa da jornada",
+        "completeMilestoneServerFallback:person_journey_milestones.insert",
+        insertError,
+      );
     }
   }
 
@@ -555,7 +639,7 @@ export async function completeMilestoneServerFallback(params: {
     progress.totalRequired > 0 &&
     progress.completedRequired >= progress.totalRequired;
 
-  await adminClient
+  const { error: updateJourneyError } = await adminClient
     .from("person_journeys")
     .update({
       status: journeyCompleted ? "completed" : "active",
@@ -566,6 +650,14 @@ export async function completeMilestoneServerFallback(params: {
       updated_at: nowIso,
     })
     .eq("id", personJourneyId);
+
+  if (updateJourneyError) {
+    return buildLifecycleDbFailure(
+      "Não foi possível atualizar o progresso da jornada após concluir a etapa",
+      "completeMilestoneServerFallback:person_journeys.update",
+      updateJourneyError,
+    );
+  }
 
   const eventTypeId = await ensureJourneyEventTypeId(
     adminClient,

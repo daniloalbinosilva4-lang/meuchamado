@@ -116,7 +116,15 @@ export function MilestoneActionButtons({
 
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(data.message || "Não foi possível concluir a etapa.");
+        const detail =
+          typeof data.errorDetail === "string" &&
+          data.errorDetail.trim().length > 0 &&
+          !(typeof data.message === "string" && data.message.includes(data.errorDetail))
+            ? ` (${data.errorDetail})`
+            : "";
+        throw new Error(
+          `${data.message || "Não foi possível concluir a etapa."}${detail}`,
+        );
       }
 
       setOptimisticStatus("completed");
@@ -247,7 +255,10 @@ export function MilestoneActionButtons({
       )}
 
       {errorMessage && (
-        <p className="mt-1 text-[9px] font-medium text-red-600 max-w-[130px] text-center leading-tight">
+        <p
+          title={errorMessage}
+          className="mt-1 text-[9px] font-medium text-red-600 max-w-[130px] text-center leading-tight break-words"
+        >
           {errorMessage}
         </p>
       )}
