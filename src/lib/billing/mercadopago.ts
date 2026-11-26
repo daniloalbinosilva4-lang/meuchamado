@@ -291,6 +291,7 @@ export async function createMercadoPagoCheckoutPreference(
       },
     },
     external_reference: params.externalReference,
+    statement_descriptor: "MEU CHAMADO",
     back_urls: {
       success: `${cleanBase}/assinatura?checkout=success`,
       pending: `${cleanBase}/assinatura?checkout=pending`,
