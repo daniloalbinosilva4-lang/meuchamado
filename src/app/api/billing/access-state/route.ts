@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { isPlatformAdminEmail } from "@/lib/auth/platform-admin";
 import {
   resolveCurrentChurchContext,
   type CurrentChurchContextResult,
@@ -43,16 +44,19 @@ export async function handleGetBillingAccessState(
   }
 
   const { context } = contextResult;
-  const access = await resolveChurchBillingAccess(
-    context.churchId,
-    context.role,
-    {
+  const [access, userRes] = await Promise.all([
+    resolveChurchBillingAccess(context.churchId, context.role, {
       supabaseClient: supabase,
       adminSupabaseClient: deps.adminSupabaseClient,
       accessStateOverride: deps.accessStateOverride,
       now: deps.now,
-    },
-  );
+    }),
+    supabase?.auth?.getUser
+      ? supabase.auth.getUser().catch(() => ({ data: { user: null } }))
+      : Promise.resolve({ data: { user: null } }),
+  ]);
+
+  const isPlatformAdmin = isPlatformAdminEmail(userRes?.data?.user?.email ?? null);
 
   return PrivateApiResponse.json({
     provisioned: access.provisioned,
@@ -65,6 +69,7 @@ export async function handleGetBillingAccessState(
     currentPeriodEnd: access.currentPeriodEnd,
     engagedPeopleSnapshot: access.engagedPeopleSnapshot,
     policy: access.policy,
+    isPlatformAdmin,
   });
 }
 

@@ -49,6 +49,7 @@ export interface BillingShellAccessState {
   trialEndsAt: string | null;
   currentPeriodEnd: string | null;
   policy: BillingAccessPolicy;
+  isPlatformAdmin?: boolean;
 }
 
 interface AuthenticatedShellProps {
@@ -58,6 +59,7 @@ interface AuthenticatedShellProps {
   availableChurches?: EligibleChurch[];
   userName?: string | null;
   billingAccess?: BillingShellAccessState | null;
+  isPlatformAdmin?: boolean;
   children: React.ReactNode;
 }
 
@@ -117,6 +119,7 @@ export function AuthenticatedShell({
   availableChurches: propAvailableChurches,
   userName,
   billingAccess: propBillingAccess,
+  isPlatformAdmin: propIsPlatformAdmin,
   children,
 }: AuthenticatedShellProps) {
   const pathname = usePathname();
@@ -144,6 +147,9 @@ export function AuthenticatedShell({
   const activeChurchId = selectedChurchId || propCurrentChurchId || "";
   const billingAccess =
     propBillingAccess !== undefined ? propBillingAccess : fetchedBillingAccess;
+  const showPlatformAdminLink = Boolean(
+    propIsPlatformAdmin ?? fetchedBillingAccess?.isPlatformAdmin ?? propBillingAccess?.isPlatformAdmin,
+  );
 
   const sections = getSidebarSectionsForRole(role);
   const roleLabel = ROLE_LABELS[role] ?? role;
@@ -390,7 +396,28 @@ export function AuthenticatedShell({
         </nav>
 
         {/* Rodapé da barra lateral */}
-        <div className="border-t border-white/10 p-3">
+        <div className="border-t border-white/10 p-3 space-y-2">
+          {showPlatformAdminLink && (
+            <Link
+              href="/admin/assinaturas"
+              onClick={() => {
+                if (pathname !== "/admin/assinaturas") {
+                  setNavigatingHref("/admin/assinaturas");
+                }
+              }}
+              title={collapsed ? "Admin Assinaturas" : undefined}
+              className={`flex items-center gap-2.5 rounded-xl border border-white/10 px-3 py-2 text-xs font-semibold transition ${
+                collapsed ? "justify-center px-2" : ""
+              } ${
+                pathname === "/admin/assinaturas"
+                  ? "bg-[#122B4A] text-[#D4AF37] border-[#D4AF37]/40"
+                  : "text-white/65 hover:bg-white/5 hover:text-white"
+              }`}
+            >
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
+              {!collapsed && <span className="truncate">Admin Assinaturas</span>}
+            </Link>
+          )}
           {collapsed ? (
             <div className="flex justify-center" title="Sair da conta">
               <SignOutButton mode="inline" variant="dark" compact />
